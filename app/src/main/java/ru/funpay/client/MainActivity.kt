@@ -5,6 +5,9 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.BitmapFactory
+import android.widget.ImageView
+import java.net.URL
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -370,21 +373,44 @@ class MainActivity : Activity() {
                 } else {
                     messages.forEach { message ->
                         val own = message.byBot || message.authorId == account.id
-                        val bubble = TextView(this@MainActivity).apply {
-                            text = "${message.authorName ?: if (own) "Вы" else chatName}\n${message.text.orEmpty()}"
+                        val sender = message.authorName ?: if (own) "Вы" else chatName
+                        val bubble = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(13), dp(9), dp(13), dp(10))
+                            background = rounded(if (own) Color.rgb(34, 83, 158) else Color.rgb(27, 30, 37), 17)
+                        }
+                        bubble.addView(TextView(this@MainActivity).apply {
+                            text = sender
+                            textSize = 11f
+                            setTextColor(if (own) Color.rgb(196, 218, 255) else Color.rgb(112, 166, 255))
+                            setTypeface(null, Typeface.BOLD)
+                        })
+                        bubble.addView(TextView(this@MainActivity).apply {
+                            text = message.text
                             textSize = 14f
                             setTextColor(white)
-                            setPadding(dp(13), dp(10), dp(13), dp(10))
-                            background = rounded(if (own) Color.rgb(35, 75, 135) else panel, 14)
+                            setPadding(0, dp(4), 0, 0)
+                            setLineSpacing(dp(2).toFloat(), 1f)
+                        })
+                        val avatar = TextView(this@MainActivity).apply {
+                            text = sender.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+                            textSize = 13f
+                            gravity = Gravity.CENTER
+                            setTextColor(Color.WHITE)
+                            setTypeface(null, Typeface.BOLD)
+                            background = rounded(if (own) Color.rgb(48, 119, 255) else Color.rgb(54, 65, 87), 50)
                         }
                         val row = LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = if (own) Gravity.END else Gravity.START
-                            setPadding(dp(2), dp(3), dp(2), dp(3))
-                            addView(bubble, LinearLayout.LayoutParams(-1, -2).apply {
-                                leftMargin = if (own) dp(42) else 0
-                                rightMargin = if (own) 0 else dp(42)
-                            })
+                            setPadding(dp(2), dp(5), dp(2), dp(5))
+                            if (own) {
+                                addView(bubble, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(48) })
+                                addView(avatar, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(8) })
+                            } else {
+                                addView(avatar, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(8) })
+                                addView(bubble, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(48) })
+                            }
                         }
                         target.addView(row)
                     }
@@ -567,11 +593,89 @@ class MainActivity : Activity() {
 
     private fun showProfile() {
         val connected = apiAccount != null
-        content.addView(card(
-            apiAccount?.username ?: "Аккаунт FunPay",
-            apiAccount?.let { "Подключено • ID ${it.id ?: "—"}" }
-                ?: (apiErrorText?.let { "Ошибка подключения: $it" } ?: "Войди в FunPay, чтобы открыть чаты и заказы.")
-        ))
+        if (connected) {
+            val account = apiAccount!!
+            val profilePanel = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                background = rounded(panel, 20)
+            }
+            val avatar = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = rounded(Color.rgb(35, 91, 190), 50)
+                clipToOutline = true
+                setImageDrawable(android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(Color.rgb(35, 91, 190))
+                })
+                contentDescription = "Аватар аккаунта"
+            }
+            profilePanel.addView(avatar, LinearLayout.LayoutParams(dp(68), dp(68)))
+            val info = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+            }
+            info.addView(TextView(this).apply {
+                text = account.username ?: "Аккаунт FunPay"
+                textSize = 19f
+                setTextColor(white)
+                setTypeface(null, Typeface.BOLD)
+            })
+            info.addView(TextView(this).apply {
+                text = "ID ${account.id ?: "—"} • Подключено"
+                textSize = 12f
+                setTextColor(muted)
+                setPadding(0, dp(5), 0, 0)
+            })
+            profilePanel.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+            profilePanel.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+            content.addView(profilePanel)
+            val id = account.id
+            if (id != null) {
+                appScope.launch {
+                    try {
+                        val profile = withContext(Dispatchers.IO) { account.getUser(id) }
+                        if (apiAccount !== account) return@launch
+                        info.addView(TextView(this@MainActivity).apply {
+                            text = (if (profile.online) "● В сети" else "○ Не в сети") + "  •  Объявлений: ${profile.lots.size}" + if (profile.banned) "  •  Ограничен" else ""
+                            textSize = 11f
+                            setTextColor(if (profile.online) Color.rgb(85, 205, 143) else muted)
+                            setPadding(0, dp(5), 0, 0)
+                        })
+                        profile.profilePhoto?.takeIf { it.isNotBlank() }?.let { photo ->
+                            appScope.launch {
+                                val bitmap = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        (URL(photo).openConnection() as java.net.HttpURLConnection).run {
+                                            connectTimeout = 8000
+                                            readTimeout = 8000
+                                            inputStream.use { BitmapFactory.decodeStream(it) }
+                                        }
+                                    }
+                                }.getOrNull()
+                                if (bitmap != null && apiAccount === account) avatar.setImageBitmap(bitmap)
+                            }
+                        }
+                        content.addView(actionCard("Отзывы и профиль", "Открыть страницу продавца, отзывы и объявления", "Открыть") {
+                            openWeb("https://funpay.com/users/$id/")
+                        }, content.indexOfChild(profilePanel) + 1)
+                    } catch (_: Exception) {
+                        info.addView(TextView(this@MainActivity).apply {
+                            text = "Не удалось загрузить данные профиля"
+                            textSize = 11f
+                            setTextColor(muted)
+                            setPadding(0, dp(5), 0, 0)
+                        })
+                    }
+                }
+            }
+        } else {
+            content.addView(card(
+                "Аккаунт FunPay",
+                apiErrorText?.let { "Ошибка подключения: $it" } ?: "Войди в FunPay, чтобы открыть чаты и заказы."
+            ))
+        }
         if (!connected) {
             content.addView(primaryButton("Войти через FunPay") { openWeb(pageUrl) }.apply {
                 textSize = 15f
@@ -593,7 +697,7 @@ class MainActivity : Activity() {
         }
         content.addView(actionCard("Настройки", "Параметры приложения и аккаунта", "⚙") { showSettings() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  1.0.1"
+            text = "FUNPAY CLIENT  •  1.1.0"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -629,7 +733,7 @@ class MainActivity : Activity() {
             readGoldenKey()?.let { connectApi(it) } ?: Toast.makeText(this, "Сначала войдите через FunPay", Toast.LENGTH_SHORT).show()
         })
         content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
-        content.addView(card("О приложении", "FunPay Client 1.0.1 • Тёмная тема • Ручная отправка сообщений. Автоответов нет."))
+        content.addView(card("О приложении", "FunPay Client 1.1.0 • Тёмная тема • Ручная отправка сообщений. Автоответов нет."))
     }
 
     private fun openWeb(url: String) {
