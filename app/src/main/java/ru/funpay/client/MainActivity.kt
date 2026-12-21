@@ -193,12 +193,8 @@ class MainActivity : Activity() {
 
     private fun showChats() {
         if (apiAccount == null) {
-            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            column.addView(card("Диалоги покупателей", "Подключите golden_key в профиле, чтобы загрузить настоящий список чатов. Без ключа доступна веб-версия FunPay."))
-            column.addView(primaryButton("Открыть веб-версию") { openWeb(chatsUrl) })
-            content.addView(column)
-            attachWebViewIfNeeded()
-            if (webView.url != chatsUrl) webView.loadUrl(chatsUrl)
+            content.addView(card("Нет подключения", "Войди в FunPay в разделе «Профиль», чтобы увидеть свои диалоги."))
+            content.addView(primaryButton("Перейти в профиль") { showTab("Профиль") })
             return
         }
 
@@ -386,8 +382,8 @@ class MainActivity : Activity() {
 
     private fun showOrders() {
         if (apiAccount == null) {
-            content.addView(card("Заказы", "Войдите в FunPay или подключите golden_key, чтобы загрузить список продаж."))
-            content.addView(primaryButton("Открыть заказы на FunPay") { openWeb("https://funpay.com/orders/") })
+            content.addView(card("Нет подключения", "Войди в аккаунт в разделе «Профиль», чтобы загрузить свои заказы."))
+            content.addView(primaryButton("Перейти в профиль") { showTab("Профиль") })
             return
         }
 
