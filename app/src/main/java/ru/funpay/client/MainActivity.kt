@@ -41,6 +41,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import okhttp3.Interceptor
 import coil.load
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -467,7 +468,7 @@ class MainActivity : Activity() {
             "Готово, товар выдан. Хорошего дня!",
             "Пожалуйста, подтвердите получение заказа."
         )
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Шаблоны сообщений")
             .setItems(templates) { _, index ->
                 target.setText(templates[index])
