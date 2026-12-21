@@ -385,6 +385,8 @@ class MainActivity : Activity() {
             .setPositiveButton("Очистить") { _, _ ->
                 CookieManager.getInstance().removeAllCookies {
                     CookieManager.getInstance().flush()
+                    apiAccount = null
+                    chatListContainer = null
                     statusText.text = "Сессия очищена"
                     Toast.makeText(this, "Cookies удалены", Toast.LENGTH_SHORT).show()
                     showTab("Профиль")
