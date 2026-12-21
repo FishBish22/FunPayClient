@@ -760,7 +760,7 @@ class MainActivity : Activity() {
                     val totals = paidOrders.groupBy { it.currency }.entries.joinToString(" • ") { entry ->
                         val symbol = when (entry.key) {
                             ru.pomidorka.funpay.Currency.RUB -> "₽"
-                            ru.pomidorka.funpay.Currency.USD -> "$"
+                            ru.pomidorka.funpay.Currency.USD -> "\$"
                             ru.pomidorka.funpay.Currency.EUR -> "€"
                         }
                         String.format(java.util.Locale.US, "%.2f %s", entry.value.sumOf { it.price }, symbol)
