@@ -35,6 +35,7 @@ import ru.pomidorka.funpay.ChatShortcut
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
+import okhttp3.Interceptor
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
@@ -418,7 +419,11 @@ class MainActivity : Activity() {
         // Read Android WebView state on the main thread only.
         val userAgent = if (::webView.isInitialized) webView.settings.userAgentString else null
         CookieManager.getInstance().flush()
-        val browserPhpSession = readCookie("PHPSESSID")
+        // Keep the complete authenticated WebView cookie jar. FunPay's runner may
+        // require cookies in addition to golden_key/PHPSESSID (for example device/session cookies).
+        val browserCookies = CookieManager.getInstance().getCookie(pageUrl)
+            ?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("FunPay cookies не найдены. Войдите на сайте заново.")
 
         appScope.launch {
             var pendingClient: HttpClient? = null
@@ -430,6 +435,23 @@ class MainActivity : Activity() {
                             requestTimeoutMillis = 30_000
                             socketTimeoutMillis = 30_000
                         }
+                        engine {
+                            config {
+                                addInterceptor(Interceptor { chain ->
+                                    val request = chain.request()
+                                    if (request.url.host == "funpay.com" || request.url.host.endsWith(".funpay.com")) {
+                                        chain.proceed(
+                                            request.newBuilder()
+                                                .header("Cookie", browserCookies)
+                                                .apply { userAgent?.let { header("User-Agent", it) } }
+                                                .build()
+                                        )
+                                    } else {
+                                        chain.proceed(request)
+                                    }
+                                })
+                            }
+                        }
                     }
                     pendingClient = client
                     val account = Account(
@@ -439,19 +461,9 @@ class MainActivity : Activity() {
                         client = client
                     )
 
-                    // Always request a fresh PHPSESSID. A saved WebView session can be stale,
-                    // and the library otherwise starts with golden_key only.
-                    account.get(updatePhpSession = true)
-
-                    // Fallback only if FunPay did not issue Set-Cookie in the HTTP response.
-                    if (account.phpsessid.isNullOrBlank() && !browserPhpSession.isNullOrBlank()) {
-                        runCatching {
-                            account.javaClass.getDeclaredField("phpsessid").apply {
-                                isAccessible = true
-                                set(account, browserPhpSession)
-                            }
-                        }
-                    }
+                    // The WebView cookie jar is the source of truth: pass the entire cookie
+                    // header on every FunPay request, not just two guessed cookie names.
+                    account.get(updatePhpSession = false)
 
                     // Do not call the account "connected" until the runner endpoint works.
                     val chats = try {
@@ -461,16 +473,8 @@ class MainActivity : Activity() {
                         val staleSession = "cookie" in message || ("http 400" in message && "/runner/" in message)
                         if (!staleSession) throw first
 
-                        // One controlled session renewal/retry for FunPay's stale-cookie response.
+                        // Refresh the account page once, then retry with the same live WebView cookies.
                         account.get(updatePhpSession = true)
-                        if (account.phpsessid.isNullOrBlank() && !browserPhpSession.isNullOrBlank()) {
-                            runCatching {
-                                account.javaClass.getDeclaredField("phpsessid").apply {
-                                    isAccessible = true
-                                    set(account, browserPhpSession)
-                                }
-                            }
-                        }
                         account.requestChats()
                     }
                     account to chats
