@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var statusText: TextView
     private var currentTab = "Главная"
+    private val navViews = mutableMapOf<String, TextView>()
     private var apiAccount: Account? = null
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var chatListContainer: LinearLayout? = null
@@ -129,7 +130,7 @@ class MainActivity : Activity() {
             background = rounded(panel, 18)
         }
         listOf("Главная", "Диалоги", "Заказы", "Профиль").forEach { label ->
-            nav.addView(TextView(this).apply {
+            val item = TextView(this).apply {
                 text = label
                 gravity = Gravity.CENTER
                 textSize = 11f
@@ -139,7 +140,9 @@ class MainActivity : Activity() {
                 background = rounded(if (label == currentTab) accent else Color.TRANSPARENT, 12)
                 contentDescription = "Раздел: $label"
                 setOnClickListener { showTab(label) }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            navViews[label] = item
+            nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
         val navWrap = LinearLayout(this).apply {
             setPadding(dp(12), dp(2), dp(12), dp(12))
@@ -151,6 +154,9 @@ class MainActivity : Activity() {
 
     private fun showTab(tab: String) {
         currentTab = tab
+        navViews.forEach { (label, view) ->
+            view.background = rounded(if (label == tab) accent else Color.TRANSPARENT, 12)
+        }
         content.removeAllViews()
         when (tab) {
             "Главная" -> showHome()
