@@ -100,6 +100,7 @@ class FunPayMonitorService : Service() {
                         else -> Unit
                     }
                 }
+                throw IllegalStateException("Мониторинг FunPay неожиданно завершился")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
