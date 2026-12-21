@@ -263,12 +263,12 @@ class MainActivity : Activity() {
     }
 
     private fun showProfile() {
-        content.addView(card("Аккаунт FunPay", "Вход выполняется на официальном сайте. Не отправляйте golden_key другим людям."))
+        content.addView(card("Аккаунт FunPay", apiAccount?.let { "API подключён: ${it.username ?: "аккаунт"}" } ?: "Войдите на официальном сайте или подключите golden_key. Не отправляйте ключ другим людям."))
         content.addView(actionCard("Войти через сайт", "Открыть страницу авторизации", "Открыть") { openWeb(pageUrl) })
         content.addView(actionCard("Добавить golden_key", "Вставить cookie вручную", "Добавить") { showKeyDialog() })
         content.addView(actionCard("Очистить сессию", "Удалить cookies FunPay с этого устройства", "Очистить") { confirmClearSession() })
         content.addView(TextView(this).apply {
-            text = "FunPay Client • 0.2.0"
+            text = "FunPay Client • 0.3.0"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
