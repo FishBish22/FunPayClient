@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="funpay_background">#07080B</color>
+    <color name="funpay_surface">#14161B</color>
+    <color name="funpay_primary">#3077FF</color>
+    <color name="funpay_on_surface">#F4F7FC</color>
+</resources>
