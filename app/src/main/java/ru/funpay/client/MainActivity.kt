@@ -652,9 +652,14 @@ class MainActivity : Activity() {
                             setTextColor(if (own) Color.rgb(196, 218, 255) else Color.rgb(112, 166, 255))
                             setTypeface(null, Typeface.BOLD)
                         })
-                        val visibleText = message.text.ifBlank {
+                        val visibleText = (message.text.ifBlank {
                             Html.fromHtml(message.html, Html.FROM_HTML_MODE_COMPACT).toString()
                                 .replace(Regex("\\s+"), " ").trim()
+                        }).let { raw ->
+                            raw.replace(Regex("^(?:\\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\\s*)+"), "")
+                                .replace(Regex("^\\S+\\s+\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\s+"), "")
+                                .trim()
+                                .ifBlank { raw }
                         }
                         val bodyView = TextView(this@MainActivity).apply {
                             text = visibleText.ifBlank { if (message.imageLink != null) "📷 Изображение" else "Сообщение без текста" }
@@ -1344,7 +1349,7 @@ class MainActivity : Activity() {
         }
         content.addView(actionCard("Настройки", "Параметры приложения и аккаунта", "⚙") { showSettings() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  1.7.4"
+            text = "FUNPAY CLIENT  •  1.7.2"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -1381,7 +1386,7 @@ class MainActivity : Activity() {
         })
         content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
         content.addView(card("Фоновый режим", "Мониторинг новых сообщений и заказов работает через системное уведомление, пока Android разрешает фоновую службу."))
-        content.addView(card("О приложении", "FunPay Client 1.7.4 • Чаты, заказы, лоты, профиль, избранные диалоги и шаблоны сообщений. Автоответов нет."))
+        content.addView(card("О приложении", "FunPay Client 1.7.2 • Чаты, заказы, лоты, профиль, избранные диалоги и шаблоны сообщений. Автоответов нет."))
     }
 
     private fun openWeb(url: String) {
