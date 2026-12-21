@@ -783,7 +783,9 @@ class MainActivity : Activity() {
                         }
                         if (filtered.isEmpty()) results.addView(card("Ничего не найдено", "Измени поиск или фильтр."))
                         else filtered.forEach { order ->
-                            results.addView(orderCard("Заказ #" + order.id, order.description, order.buyerUsername, order.price.toString() + " " + order.currency, order.status.toString()))
+                            val item = orderCard("Заказ #" + order.id, order.description, order.buyerUsername, order.price.toString() + " " + order.currency, order.status.toString())
+                            item.setOnClickListener { showOrderDetails(order.id) }
+                            results.addView(item)
                         }
                         statusText.text = "Заказы • найдено: " + filtered.size + " из " + orders.size
                     }
@@ -804,6 +806,32 @@ class MainActivity : Activity() {
                     target.addView(card("Ошибка загрузки заказов", error.message ?: "Проверьте соединение и сессию FunPay."))
                 }
             } finally { ordersLoading = false }
+        }
+    }
+    private fun showOrderDetails(orderId: String) {
+        val account = apiAccount ?: return
+        val dialog = AlertDialog.Builder(this).setTitle("Заказ #" + orderId).setMessage("Загружаем подробности…").setPositiveButton("Закрыть", null).create()
+        dialog.show()
+        appScope.launch {
+            try {
+                val order = withContext(Dispatchers.IO) { account.getOrder(orderId) }
+                if (apiAccount !== account || !dialog.isShowing) return@launch
+                val status = when (order.status) {
+                    ru.pomidorka.funpay.OrderStatus.PAID -> "Оплачен"
+                    ru.pomidorka.funpay.OrderStatus.CLOSED -> "Закрыт"
+                    ru.pomidorka.funpay.OrderStatus.REFUNDED -> "Возврат"
+                }
+                val details = buildString {
+                    append("Статус: ").append(status).append("\\n")
+                    append("Покупатель: ").append(order.buyerUsername ?: "—").append("\\n")
+                    append("Сумма: ").append(order.sum ?: "—").append(" ").append(order.currency).append("\\n")
+                    append("Категория: ").append(order.subcategory?.fullname ?: "—").append("\\n")
+                    append("Описание: ").append(order.shortDescription ?: "—")
+                    order.fullDescription?.takeIf { it.isNotBlank() }?.let { append("\\n\\n").append(it) }
+                    order.review?.let { review -> append("\\n\\nОтзыв: ").append(review.stars ?: "—").append("/5").append("\\n").append(review.text ?: "Без текста") }
+                }
+                dialog.setMessage(details)
+            } catch (error: Exception) { if (dialog.isShowing) dialog.setMessage("Не удалось загрузить заказ: " + (error.message ?: "ошибка API")) }
         }
     }
     private fun showLots() {
