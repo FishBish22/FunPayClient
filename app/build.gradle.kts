@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "ru.funpay.client"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "ru.funpay.client"
