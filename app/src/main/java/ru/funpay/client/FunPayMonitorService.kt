@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import ru.pomidorka.funpay.Account
 import ru.pomidorka.funpay.NewMessageEvent
 import ru.pomidorka.funpay.NewOrderEvent
@@ -101,8 +103,18 @@ class FunPayMonitorService : Service() {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                updateNotification("Ошибка фонового подключения: ${error.message?.take(70) ?: "повторите вход"}")
-                stopSelf()
+                runner?.close()
+                runner = null
+                account?.close()
+                account = null
+                client?.close()
+                client = null
+                updateNotification("Связь потеряна. Повторное подключение через 30 секунд.")
+                delay(30_000)
+                if (scope.isActive) {
+                    val restart = Intent(this@FunPayMonitorService, FunPayMonitorService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(restart) else startService(restart)
+                }
             }
         }
         return START_STICKY
