@@ -351,7 +351,20 @@ class MainActivity : Activity() {
         chatListContainer?.addView(card("Загрузка диалогов…", "Запрашиваем список переписок FunPay."))
         appScope.launch {
             try {
-                val chats = withContext(Dispatchers.IO) { account.requestChats() }
+                val chats = withContext(Dispatchers.IO) {
+                    try {
+                        account.requestChats()
+                    } catch (first: Exception) {
+                        val message = first.message.orEmpty().lowercase()
+                        val staleRunnerSession = "cookie" in message ||
+                            ("http 400" in message && "/runner/" in message)
+                        if (!staleRunnerSession) throw first
+
+                        // Refresh PHPSESSID once, then retry only the chat endpoint.
+                        account.get(updatePhpSession = true)
+                        account.requestChats()
+                    }
+                }
                 cachedChats = chats
                 renderChats(chats)
             } catch (error: Exception) {
@@ -1070,7 +1083,7 @@ class MainActivity : Activity() {
         }
         content.addView(actionCard("Настройки", "Параметры приложения и аккаунта", "⚙") { showSettings() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  1.4.1"
+            text = "FUNPAY CLIENT  •  1.4.2"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -1107,7 +1120,7 @@ class MainActivity : Activity() {
         })
         content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
         content.addView(card("Фоновый режим", "Мониторинг новых сообщений и заказов работает через системное уведомление, пока Android разрешает фоновую службу."))
-        content.addView(card("О приложении", "FunPay Client 1.4.1 • Нативный профиль и отзывы • Ручная отправка сообщений. Автоответов нет."))
+        content.addView(card("О приложении", "FunPay Client 1.4.2 • Нативный профиль и отзывы • Ручная отправка сообщений. Автоответов нет."))
     }
 
     private fun openWeb(url: String) {
