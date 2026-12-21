@@ -31,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.pomidorka.funpay.Account
+import ru.pomidorka.funpay.ChatShortcut
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -45,6 +46,8 @@ class MainActivity : Activity() {
     private var currentTab = "Чаты"
     private val navViews = mutableMapOf<String, TextView>()
     private var apiAccount: Account? = null
+    private var cachedChats: List<ChatShortcut>? = null
+    private var chatsLoading = false
     private var connectingKey: String? = null
     private var lastAttemptedKey: String? = null
     private var apiErrorText: String? = null
@@ -229,35 +232,45 @@ class MainActivity : Activity() {
         column.addView(chatListContainer)
         scroll.addView(column)
         content.addView(scroll)
-        loadChatsFromApi()
+        cachedChats?.let(::renderChats) ?: loadChatsFromApi()
+    }
+
+    private fun renderChats(chats: List<ChatShortcut>) {
+        val target = chatListContainer ?: return
+        target.removeAllViews()
+        if (chats.isEmpty()) {
+            target.addView(card("Пока нет диалогов", "FunPay не вернул сохранённые чаты для этого аккаунта. Проверь список в браузере FunPay."))
+        } else {
+            chats.forEach { chat ->
+                target.addView(actionCard(
+                    chat.name ?: "Покупатель",
+                    chat.lastMessageText.ifBlank { "Нет текста последнего сообщения" },
+                    if (chat.unread) "Новое" else "Открыть"
+                ) { openChat(chat.id, chat.name ?: "Покупатель") })
+            }
+        }
+        statusText.text = "API подключён • диалогов: ${chats.size}"
     }
 
     private fun loadChatsFromApi() {
         val account = apiAccount ?: return
+        if (chatsLoading) return
+        chatsLoading = true
         statusText.text = "Загружаем диалоги FunPay…"
+        chatListContainer?.removeAllViews()
+        chatListContainer?.addView(card("Загрузка диалогов…", "Запрашиваем список переписок FunPay."))
         appScope.launch {
             try {
                 val chats = withContext(Dispatchers.IO) { account.requestChats() }
-                chatListContainer?.removeAllViews()
-                if (chats.isEmpty()) {
-                    chatListContainer?.addView(card("Пока нет диалогов", "FunPay не вернул сохранённые чаты для этого аккаунта."))
-                } else {
-                    chats.forEach { chat ->
-                        chatListContainer?.addView(
-                            actionCard(
-                                chat.name ?: "Покупатель",
-                                chat.lastMessageText.ifBlank { "Нет текста последнего сообщения" },
-                                if (chat.unread) "Новое" else "Открыть"
-                            ) { openChat(chat.id, chat.name ?: "Покупатель") }
-                        )
-                    }
-                }
-                statusText.text = "API подключён • диалогов: ${chats.size}"
+                cachedChats = chats
+                renderChats(chats)
             } catch (error: Exception) {
                 statusText.text = "Ошибка загрузки диалогов"
                 chatListContainer?.removeAllViews()
                 chatListContainer?.addView(card("Не удалось загрузить чаты", error.message ?: "Ошибка FunPay API"))
                 Toast.makeText(this@MainActivity, error.message ?: "Ошибка FunPay API", Toast.LENGTH_LONG).show()
+            } finally {
+                chatsLoading = false
             }
         }
     }
@@ -402,18 +415,15 @@ class MainActivity : Activity() {
         apiErrorText = null
         statusText.text = "Проверяем авторизацию FunPay…"
 
-        // WebView settings are Android UI APIs: read them on the main thread,
-        // before switching to Dispatchers.IO for the network request.
+        // Read Android WebView state on the main thread only.
         val userAgent = if (::webView.isInitialized) webView.settings.userAgentString else null
-        // FunPay's /runner/ endpoint requires the browser PHPSESSID as well as golden_key.
-        // The Kotlin library normally learns PHPSESSID from Set-Cookie during refresh(),
-        // but Android/OkHttp may not expose the redirect cookie. Seed it from WebView.
+        CookieManager.getInstance().flush()
         val browserPhpSession = readCookie("PHPSESSID")
 
         appScope.launch {
             var pendingClient: HttpClient? = null
             try {
-                val account = withContext(Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     val client = HttpClient(OkHttp) {
                         install(HttpTimeout) {
                             connectTimeoutMillis = 20_000
@@ -428,9 +438,13 @@ class MainActivity : Activity() {
                         timeoutMillis = 30_000,
                         client = client
                     )
-                    // FunPayAPI keeps PHPSESSID separately and sends it beside golden_key.
-                    // Seed the value from the authenticated WebView before its first refresh.
-                    if (!browserPhpSession.isNullOrBlank()) {
+
+                    // Always request a fresh PHPSESSID. A saved WebView session can be stale,
+                    // and the library otherwise starts with golden_key only.
+                    account.get(updatePhpSession = true)
+
+                    // Fallback only if FunPay did not issue Set-Cookie in the HTTP response.
+                    if (account.phpsessid.isNullOrBlank() && !browserPhpSession.isNullOrBlank()) {
                         runCatching {
                             account.javaClass.getDeclaredField("phpsessid").apply {
                                 isAccessible = true
@@ -438,24 +452,50 @@ class MainActivity : Activity() {
                             }
                         }
                     }
-                    account.get()
+
+                    // Do not call the account "connected" until the runner endpoint works.
+                    val chats = try {
+                        account.requestChats()
+                    } catch (first: Exception) {
+                        val message = first.message.orEmpty().lowercase()
+                        val staleSession = "cookie" in message || ("http 400" in message && "/runner/" in message)
+                        if (!staleSession) throw first
+
+                        // One controlled session renewal/retry for FunPay's stale-cookie response.
+                        account.get(updatePhpSession = true)
+                        if (account.phpsessid.isNullOrBlank() && !browserPhpSession.isNullOrBlank()) {
+                            runCatching {
+                                account.javaClass.getDeclaredField("phpsessid").apply {
+                                    isAccessible = true
+                                    set(account, browserPhpSession)
+                                }
+                            }
+                        }
+                        account.requestChats()
+                    }
+                    account to chats
                 }
+
                 pendingClient = null
-                apiAccount = account
+                apiAccount?.close()
+                apiAccount = result.first
+                cachedChats = result.second
                 connectingKey = null
                 apiErrorText = null
-                statusText.text = "Подключено • ${account.username ?: "FunPay"}"
-                Toast.makeText(this@MainActivity, "FunPay API подключён", Toast.LENGTH_SHORT).show()
+                statusText.text = "Подключено • ${result.first.username ?: "FunPay"}"
+                Toast.makeText(this@MainActivity, "FunPay подключён • диалогов: ${result.second.size}", Toast.LENGTH_SHORT).show()
                 showTab("Чаты")
             } catch (error: Exception) {
                 pendingClient?.close()
                 apiAccount?.close()
                 apiAccount = null
+                cachedChats = null
                 connectingKey = null
                 apiErrorText = error.message ?: error.javaClass.simpleName
-                statusText.text = "Ошибка API • проверьте подключение"
+                statusText.text = "Ошибка подключения • проверьте сессию"
                 if (authMode) closeAuth()
                 Toast.makeText(this@MainActivity, "FunPay API: ${apiErrorText?.take(180)}", Toast.LENGTH_LONG).show()
+                if (currentTab == "Чаты") showTab("Чаты")
             }
         }
     }
@@ -804,6 +844,7 @@ class MainActivity : Activity() {
                     CookieManager.getInstance().flush()
                     apiAccount?.close()
                     apiAccount = null
+                    cachedChats = null
                     connectingKey = null
                     lastAttemptedKey = null
                     apiErrorText = null
