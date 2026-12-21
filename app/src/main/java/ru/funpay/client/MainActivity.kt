@@ -279,11 +279,62 @@ class MainActivity : Activity() {
             target.addView(if (query.isBlank()) card("Пока нет диалогов", "FunPay не вернул сохранённые чаты для этого аккаунта.") else card("Ничего не найдено", "Попробуй изменить запрос поиска."))
         } else {
             visibleChats.forEach { chat ->
-                target.addView(actionCard(
-                    chat.name ?: "Покупатель",
-                    chat.lastMessageText.ifBlank { "Нет текста последнего сообщения" },
-                    if (chat.unread) "Новое" else "Открыть"
-                ) { openChat(chat.id, chat.name ?: "Покупатель") })
+                val item = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(13), dp(12), dp(13), dp(12))
+                    background = rounded(panel, 17)
+                    isClickable = true
+                    setOnClickListener { openChat(chat.id, chat.name ?: "Покупатель") }
+                }
+                item.addView(TextView(this).apply {
+                    text = chat.name.orEmpty().trim().take(1).uppercase().ifBlank { "?" }
+                    gravity = Gravity.CENTER
+                    textSize = 17f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    background = rounded(Color.rgb(38, 65, 105), 50)
+                }, LinearLayout.LayoutParams(dp(46), dp(46)))
+                val details = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), 0, dp(8), 0)
+                }
+                val titleRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                titleRow.addView(TextView(this).apply {
+                    text = chat.name ?: "Покупатель"
+                    textSize = 14f
+                    setTextColor(white)
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (chat.unread) titleRow.addView(TextView(this).apply {
+                    text = "НОВОЕ"
+                    textSize = 9f
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(7), dp(4), dp(7), dp(4))
+                    background = rounded(accent, 8)
+                })
+                details.addView(titleRow)
+                details.addView(TextView(this).apply {
+                    text = chat.lastMessageText.ifBlank { "Открыть переписку" }
+                    textSize = 12f
+                    setTextColor(muted)
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, dp(5), 0, 0)
+                })
+                item.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                item.addView(TextView(this).apply {
+                    text = "›"
+                    textSize = 24f
+                    setTextColor(accent)
+                })
+                item.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+                target.addView(item)
             }
         }
         statusText.text = "API подключён • диалогов: ${chats.size}" + if (query.isBlank()) "" else " • найдено: ${visibleChats.size}"
@@ -351,8 +402,11 @@ class MainActivity : Activity() {
             background = rounded(panel, 14)
             minHeight = dp(48)
         }
+        composer.addView(secondaryButton("＋") {
+            showMessageTemplates(messageInput)
+        }, LinearLayout.LayoutParams(dp(44), dp(48)).apply { rightMargin = dp(6) })
         composer.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
-        composer.addView(primaryButton("Отправить") {
+        composer.addView(primaryButton("➤") {
             val text = messageInput.text.toString().trim()
             if (text.isNotEmpty()) {
                 val account = apiAccount
@@ -383,6 +437,24 @@ class MainActivity : Activity() {
         content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         content.addView(composer)
         loadChatHistory(chatId, chatName)
+    }
+
+    private fun showMessageTemplates(target: EditText) {
+        val templates = arrayOf(
+            "Здравствуйте! Сейчас проверю ваш заказ.",
+            "Спасибо за покупку! Если будут вопросы — пишите.",
+            "Готово, товар выдан. Хорошего дня!",
+            "Пожалуйста, подтвердите получение заказа."
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Шаблоны сообщений")
+            .setItems(templates) { _, index ->
+                target.setText(templates[index])
+                target.setSelection(target.text.length)
+                target.requestFocus()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun loadChatHistory(chatId: Int, chatName: String) {
