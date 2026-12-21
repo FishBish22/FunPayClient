@@ -525,20 +525,94 @@ class MainActivity : Activity() {
     }
 
     private fun showMessageTemplates(target: EditText) {
-        val templates = arrayOf(
+        val prefs = getSharedPreferences("funpay_ui", MODE_PRIVATE)
+        val defaults = listOf(
             "Здравствуйте! Сейчас проверю ваш заказ.",
             "Спасибо за покупку! Если будут вопросы — пишите.",
             "Готово, товар выдан. Хорошего дня!",
             "Пожалуйста, подтвердите получение заказа."
         )
+        val saved = prefs.getStringSet("message_templates", null)?.toList()?.sorted()
+        val templates = (saved ?: defaults).toMutableList()
+        val labels = (templates + "＋ Добавить свой шаблон" + "⚙ Управление шаблонами").toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle("Шаблоны сообщений")
-            .setItems(templates) { _, index ->
-                target.setText(templates[index])
-                target.setSelection(target.text.length)
-                target.requestFocus()
+            .setItems(labels) { _, index ->
+                when {
+                    index < templates.size -> {
+                        target.setText(templates[index])
+                        target.setSelection(target.text.length)
+                        target.requestFocus()
+                    }
+                    index == templates.size -> editMessageTemplate(null)
+                    else -> manageMessageTemplates(templates)
+                }
             }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun editMessageTemplate(existing: String?) {
+        val input = EditText(this).apply {
+            setText(existing.orEmpty())
+            hint = "Текст шаблона"
+            setTextColor(white)
+            setHintTextColor(muted)
+            minLines = 2
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (existing == null) "Новый шаблон" else "Изменить шаблон")
+            .setView(input)
             .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isBlank()) {
+                    Toast.makeText(this, "Текст шаблона пустой", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val prefs = getSharedPreferences("funpay_ui", MODE_PRIVATE)
+                val current = prefs.getStringSet("message_templates", null)?.toMutableSet()
+                    ?: mutableSetOf(
+                        "Здравствуйте! Сейчас проверю ваш заказ.",
+                        "Спасибо за покупку! Если будут вопросы — пишите.",
+                        "Готово, товар выдан. Хорошего дня!",
+                        "Пожалуйста, подтвердите получение заказа."
+                    )
+                existing?.let { current.remove(it) }
+                current.add(value)
+                prefs.edit().putStringSet("message_templates", current).apply()
+                Toast.makeText(this, "Шаблон сохранён", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun manageMessageTemplates(templates: List<String>) {
+        if (templates.isEmpty()) {
+            Toast.makeText(this, "Нет сохранённых шаблонов", Toast.LENGTH_SHORT).show()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Выбери шаблон для изменения")
+            .setItems(templates.toTypedArray()) { _, index ->
+                val selected = templates[index]
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Шаблон")
+                    .setItems(arrayOf("Изменить", "Удалить")) { _, action ->
+                        if (action == 0) editMessageTemplate(selected)
+                        else MaterialAlertDialogBuilder(this)
+                            .setTitle("Удалить шаблон?")
+                            .setMessage(selected)
+                            .setNegativeButton("Отмена", null)
+                            .setPositiveButton("Удалить") { _, _ ->
+                                val current = getSharedPreferences("funpay_ui", MODE_PRIVATE)
+                                    .getStringSet("message_templates", null)?.toMutableSet() ?: mutableSetOf()
+                                current.remove(selected)
+                                getSharedPreferences("funpay_ui", MODE_PRIVATE).edit()
+                                    .putStringSet("message_templates", current).apply()
+                                Toast.makeText(this, "Шаблон удалён", Toast.LENGTH_SHORT).show()
+                            }.show()
+                    }.show()
+            }
             .show()
     }
 
