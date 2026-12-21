@@ -71,7 +71,7 @@ class FunPaySyncWorker(
                     notify(
                         "Новое непрочитанное сообщение",
                         chat?.name?.takeIf { it.isNotBlank() } ?: "Покупатель",
-                        "chat-$id"
+                        "message-$id"
                     )
                 }
             }
