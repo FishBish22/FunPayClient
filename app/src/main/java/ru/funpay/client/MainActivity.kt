@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.pomidorka.funpay.Account
 import ru.pomidorka.funpay.ChatShortcut
+import ru.pomidorka.funpay.SubCategoryType
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -913,7 +914,7 @@ messages.forEach { message ->
                 apiAccount = null
                 cachedChats = null
                 connectingKey = null
-                apiErrorText = error.message ?: error.javaClass.simpleName
+                apiErrorText = cleanError(error)
                 statusText.text = "Ошибка подключения • проверьте сессию"
                 if (authMode) closeAuth()
                 Toast.makeText(this@MainActivity, "FunPay API: ${apiErrorText?.take(180)}", Toast.LENGTH_LONG).show()
@@ -1263,14 +1264,27 @@ messages.forEach { message ->
             balanceCard.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
             content.addView(balanceCard)
             appScope.launch {
-                try {
-                    val balance = withContext(Dispatchers.IO) { account.getBalance() }
-                    if (apiAccount === account && currentTab == "Профиль" && balanceCard.parent === content) {
-                        balanceText.text = "Доступно: ${balance.availableRub} ₽  •  Всего: ${balance.totalRub} ₽\n" +
-                            "USD: ${balance.availableUsd} / ${balance.totalUsd}  •  EUR: ${balance.availableEur} / ${balance.totalEur}"
+                val loaded = runCatching {
+                    withContext(Dispatchers.IO) { account.getBalance() }
+                }.recoverCatching { primary ->
+                    withContext(Dispatchers.IO) {
+                        val sub = account.categories.firstOrNull { it.subcategories.isNotEmpty() }?.subcategories?.firstOrNull()
+                            ?: throw primary
+                        val offer = account.getSubcategoryPublicLots(SubCategoryType.COMMON, sub.id).firstOrNull()
+                            ?: throw primary
+                        account.getBalance(offer.id.toLong())
                     }
-                } catch (error: Exception) {
-                    if (balanceCard.parent === content) balanceText.text = "Баланс временно недоступен: ${error.message ?: "ошибка API"}"
+                }
+                if (apiAccount === account && currentTab == "Профиль" && balanceCard.parent === content) {
+                    loaded.fold(
+                        onSuccess = { balance ->
+                            balanceText.text = "Доступно: ${balance.availableRub} ₽  •  Всего: ${balance.totalRub} ₽\n" +
+                                "USD: ${balance.availableUsd} / ${balance.totalUsd}  •  EUR: ${balance.availableEur} / ${balance.totalEur}"
+                        },
+                        onFailure = { error ->
+                            balanceText.text = "Баланс временно недоступен (${cleanError(error)}). Обнови вкладку позже."
+                        }
+                    )
                 }
             }
             val id = account.id
@@ -1368,7 +1382,7 @@ messages.forEach { message ->
         }
         content.addView(actionCard("Настройки", "Параметры приложения и аккаунта", "⚙") { showSettings() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  1.7.2"
+            text = "FUNPAY CLIENT  •  1.7.5"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -1405,7 +1419,7 @@ messages.forEach { message ->
         })
         content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
         content.addView(card("Фоновый режим", "Мониторинг новых сообщений и заказов работает через системное уведомление, пока Android разрешает фоновую службу."))
-        content.addView(card("О приложении", "FunPay Client 1.7.2 • Чаты, заказы, лоты, профиль, избранные диалоги и шаблоны сообщений. Автоответов нет."))
+        content.addView(card("О приложении", "FunPay Client 1.7.5 • Чаты, заказы, лоты, профиль, избранные диалоги и шаблоны сообщений. Автоответов нет."))
     }
 
     private fun openWeb(url: String) {
@@ -1719,6 +1733,12 @@ messages.forEach { message ->
         })
         box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
         return box
+    }
+
+    private fun cleanError(error: Throwable?, max: Int = 140): String {
+        val raw = error?.message ?: return "ошибка API"
+        val clean = Regex("<[^>]*>|\\s+").replace(raw, " ").trim()
+        return if (clean.length > max) clean.take(max) + "…" else clean.ifBlank { "ошибка API" }
     }
 
     private fun showKeyDialog() {

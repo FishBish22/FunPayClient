@@ -13,8 +13,8 @@ android {
         applicationId = "ru.funpay.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.7.4"
+        versionCode = 27
+        versionName = "1.7.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
