@@ -854,11 +854,16 @@ class MainActivity : Activity() {
 
     private fun loadLotsFromApi(list: LinearLayout) {
         val account = apiAccount ?: return
+        val userId = account.id ?: run {
+            list.removeAllViews()
+            list.addView(card("Не найден ID аккаунта", "Переподключи FunPay в разделе «Профиль»."))
+            return
+        }
         list.removeAllViews()
         list.addView(card("Загружаем лоты…", "Получаем предложения твоего профиля."))
         appScope.launch {
             try {
-                val lots = withContext(Dispatchers.IO) { account.getUser(account.id).lots.toList() }
+                val lots = withContext(Dispatchers.IO) { account.getUser(userId).lots.toList() }
                 if (apiAccount !== account || !list.isAttachedToWindow) return@launch
                 list.removeAllViews()
                 if (lots.isEmpty()) {
