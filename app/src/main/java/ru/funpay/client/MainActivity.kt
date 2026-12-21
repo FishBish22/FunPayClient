@@ -16,12 +16,13 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.content.ClipData
+import android.content.ClipboardManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,7 +36,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var webView: WebView
     private lateinit var statusText: TextView
-    private var currentTab = "Главная"
+    private var currentTab = "Чаты"
     private val navViews = mutableMapOf<String, TextView>()
     private var apiAccount: Account? = null
     private var connectingKey: String? = null
@@ -94,7 +95,7 @@ class MainActivity : Activity() {
         }
         if (savedInstanceState != null) webView.restoreState(savedInstanceState)
         else webView.loadUrl(pageUrl)
-        showTab("Главная")
+        showTab("Чаты")
     }
 
     private fun buildShell() {
@@ -115,7 +116,7 @@ class MainActivity : Activity() {
         }
         header.addView(brand)
         header.addView(TextView(this).apply {
-            text = "Твой кабинет"
+            text = "Рабочее пространство"
             textSize = 28f
             setTextColor(white)
             setTypeface(null, Typeface.BOLD)
@@ -141,7 +142,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             background = rounded(panel, 18)
         }
-        listOf("Диалоги", "Заказы", "Профиль").forEach { label ->
+        listOf("Чаты", "Заказы", "Профиль").forEach { label ->
             val item = TextView(this).apply {
                 text = label
                 gravity = Gravity.CENTER
@@ -171,8 +172,7 @@ class MainActivity : Activity() {
         }
         content.removeAllViews()
         when (tab) {
-            "Главная" -> showHome()
-            "Диалоги" -> showChats()
+            "Чаты" -> showChats()
             "Заказы" -> showOrders()
             else -> showProfile()
         }
@@ -441,7 +441,7 @@ class MainActivity : Activity() {
         content.addView(actionCard("Добавить golden_key", "Вставить cookie вручную", "Добавить") { showKeyDialog() })
         content.addView(actionCard("Очистить сессию", "Удалить cookies FunPay с этого устройства", "Очистить") { confirmClearSession() })
         content.addView(TextView(this).apply {
-            text = "FunPay Client • 0.4.0"
+            text = "FUNPAY CLIENT  •  0.6.0"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -455,7 +455,8 @@ class MainActivity : Activity() {
     }
 
     private fun openWeb(url: String) {
-        currentTab = "Диалоги"
+        currentTab = "Профиль"
+        navViews.forEach { (label, view) -> view.background = rounded(if (label == currentTab) accent else Color.TRANSPARENT, 12) }
         content.removeAllViews()
         chatListContainer = null
         attachWebViewIfNeeded()
@@ -487,7 +488,12 @@ class MainActivity : Activity() {
         box.addView(top)
         box.addView(TextView(this).apply { text = description; textSize = 13f; setTextColor(white); setPadding(0, dp(10), 0, dp(9)) })
         box.addView(TextView(this).apply { text = "ПОКУПАТЕЛЬ  $buyer"; textSize = 11f; setTextColor(muted) })
-        box.addView(TextView(this).apply { text = amount; textSize = 17f; setTextColor(white); setTypeface(null, Typeface.BOLD); setPadding(0, dp(10), 0, 0) })
+        box.addView(TextView(this).apply { text = amount; textSize = 19f; setTextColor(white); setTypeface(null, Typeface.BOLD); setPadding(0, dp(10), 0, dp(10)) })
+        box.addView(secondaryButton("Скопировать данные") {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Заказ FunPay", "$number\\n$description\\nПокупатель: $buyer\\nСумма: $amount\\nСтатус: $state"))
+            Toast.makeText(this, "Данные заказа скопированы", Toast.LENGTH_SHORT).show()
+        })
         box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
         return box
     }
@@ -539,13 +545,27 @@ class MainActivity : Activity() {
         return box
     }
 
-    private fun primaryButton(label: String, click: () -> Unit) = Button(this).apply {
+    private fun primaryButton(label: String, click: () -> Unit) = TextView(this).apply {
         text = label
+        textSize = 13f
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        setTypeface(null, Typeface.BOLD)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = rounded(accent, 12)
+        isClickable = true
         setOnClickListener { click() }
     }
 
-    private fun secondaryButton(label: String, click: () -> Unit) = Button(this).apply {
+    private fun secondaryButton(label: String, click: () -> Unit) = TextView(this).apply {
         text = label
+        textSize = 13f
+        gravity = Gravity.CENTER
+        setTextColor(white)
+        setTypeface(null, Typeface.BOLD)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        background = rounded(Color.rgb(31, 35, 44), 12)
+        isClickable = true
         setOnClickListener { click() }
     }
 
@@ -603,7 +623,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
         if (::webView.isInitialized && webView.parent != null && webView.canGoBack()) webView.goBack()
-        else if (currentTab != "Главная") showTab("Главная")
+        else if (currentTab != "Чаты") showTab("Чаты")
         else super.onBackPressed()
     }
 
