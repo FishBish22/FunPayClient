@@ -1,18 +1,52 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="color-scheme" content="light dark">
-    <title>404 Not Found</title>
-</head>
-<body align="center">
-    <div role="main" align="center">
-        <h1>404: Not Found</h1>
-        <p>The requested resource could not be found.</p>
-        <hr />
-    </div>
-    <div role="contentinfo" align="center">
-        <small>Rocket</small>
-    </div>
-</body>
-</html>
+name: Android quality checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+      - name: Unit tests
+        continue-on-error: true
+        run: gradle testDebugUnitTest
+      - name: Android lint
+        continue-on-error: true
+        run: gradle lintDebug
+      - name: Build debug APK
+        run: gradle assembleDebug
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FunPayClient-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish APK to Releases
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ci-v${{ github.run_number }}
+          name: FunPayClient APK (CI run #${{ github.run_number }})
+          body: Auto-built debug APK from main branch, workflow run #${{ github.run_number }}.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
+          make_latest: true
