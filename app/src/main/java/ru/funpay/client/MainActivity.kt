@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private var currentTab = "Главная"
     private val navViews = mutableMapOf<String, TextView>()
     private var apiAccount: Account? = null
+    private var connectingKey: String? = null
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var chatListContainer: LinearLayout? = null
 
@@ -68,8 +69,15 @@ class MainActivity : Activity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     val cookie = CookieManager.getInstance().getCookie(pageUrl).orEmpty()
-                    val signedIn = cookie.split(";").any { it.trim().startsWith("golden_key=") }
-                    statusText.text = if (signedIn) "Сессия FunPay обнаружена" else "Войдите в аккаунт FunPay"
+                    val key = cookie.split(";")
+                        .firstOrNull { it.trim().startsWith("golden_key=") }
+                        ?.substringAfter("=")?.trim()
+                    if (!key.isNullOrBlank()) {
+                        statusText.text = "Сессия FunPay обнаружена"
+                        if (apiAccount == null && connectingKey != key) connectApi(key)
+                    } else {
+                        statusText.text = "Войдите в аккаунт FunPay"
+                    }
                 }
 
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
@@ -237,6 +245,7 @@ class MainActivity : Activity() {
     }
 
     private fun connectApi(key: String) {
+        connectingKey = key
         statusText.text = "Проверяем golden_key через FunPay API…"
         appScope.launch {
             try {
@@ -250,6 +259,7 @@ class MainActivity : Activity() {
                 showTab("Диалоги")
             } catch (error: Exception) {
                 apiAccount = null
+                connectingKey = null
                 statusText.text = "Не удалось подключить API"
                 Toast.makeText(this@MainActivity, error.message ?: "Ключ не принят FunPay", Toast.LENGTH_LONG).show()
             }
@@ -268,7 +278,7 @@ class MainActivity : Activity() {
         content.addView(actionCard("Добавить golden_key", "Вставить cookie вручную", "Добавить") { showKeyDialog() })
         content.addView(actionCard("Очистить сессию", "Удалить cookies FunPay с этого устройства", "Очистить") { confirmClearSession() })
         content.addView(TextView(this).apply {
-            text = "FunPay Client • 0.3.0"
+            text = "FunPay Client • 0.4.0"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -392,6 +402,7 @@ class MainActivity : Activity() {
                 CookieManager.getInstance().removeAllCookies {
                     CookieManager.getInstance().flush()
                     apiAccount = null
+                    connectingKey = null
                     chatListContainer = null
                     statusText.text = "Сессия очищена"
                     Toast.makeText(this, "Cookies удалены", Toast.LENGTH_SHORT).show()
