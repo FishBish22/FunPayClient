@@ -575,7 +575,13 @@ class MainActivity : Activity() {
                             setTextIsSelectable(true)
                         }
                         bubble.addView(bodyView)
-                        message.imageLink?.takeIf { it.startsWith("https://", ignoreCase = true) }?.let { imageUrl ->
+                        message.imageLink?.let { rawImageUrl ->
+                            val imageUrl = when {
+                                rawImageUrl.startsWith("https://", ignoreCase = true) -> rawImageUrl
+                                rawImageUrl.startsWith("/") -> "https://funpay.com$rawImageUrl"
+                                else -> null
+                            }
+                            if (imageUrl != null) {
                             val messageImage = ImageView(this@MainActivity).apply {
                                 scaleType = ImageView.ScaleType.CENTER_CROP
                                 adjustViewBounds = true
@@ -598,6 +604,7 @@ class MainActivity : Activity() {
                                 crossfade(true)
                                 placeholder(rounded(Color.rgb(38, 42, 52), 12))
                                 error(rounded(Color.rgb(38, 42, 52), 12))
+                            }
                             }
                         }
                         bubble.setOnLongClickListener {
