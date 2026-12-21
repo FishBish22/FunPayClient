@@ -1,84 +1,57 @@
-name: Android quality checks
+name: FunPayClient Docker build
 
 on:
-  push:
-    branches: [main]
   pull_request:
-    branches: [main]
+    branches:
+      - master
   workflow_dispatch:
+    inputs:
+      make_latest:
+        description: 'Tag the image as latest'
+        required: false
+        default: false
+        type: boolean
 
-permissions:
-  contents: write
-
-jobs:
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.6.0"
-      - name: Unit tests
-        continue-on-error: true
-        run: gradle testDebugUnitTest
-      - name: Android lint
-        continue-on-error: true
-        run: gradle lintDebug
-      - name: Build debug APK
-        run: gradle assembleDebug
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: FunPayClient-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
-      - name: Publish APK to Releases
-        if: github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ci-v${{ github.run_number }}
-          name: FunPayClient APK (CI run #${{ github.run_number }})
-          body: Auto-built debug APK from main branch, workflow run #${{ github.run_number }}.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          fail_on_unmatched_files: true
-          make_latest: truename: Android CI
-
-on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  build:
+  docker:
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: Checkout repository
+      - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x ./gradlew
-
-      - name: Build APK with Gradle
-        run: ./gradlew assembleDebug
-
-      - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
         with:
-          name: FunPayClient-debug.apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=sha,prefix=
+            type=schedule,expression=nightly
+            {{- if eq (index .inputs.make_latest) "true" }}
+            type=raw,value=latest
+            {{- end }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
