@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private var lastAttemptedKey: String? = null
     private var apiErrorText: String? = null
     private var authMode = false
+    private var settingsMode = false
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var chatListContainer: LinearLayout? = null
     private var ordersListContainer: LinearLayout? = null
@@ -130,13 +131,14 @@ class MainActivity : Activity() {
             letterSpacing = -.03f
         }, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(TextView(this).apply {
-            text = "FP"
-            textSize = 13f
+            text = "⚙"
+            textSize = 22f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setTypeface(null, Typeface.BOLD)
-            background = rounded(accent, 24)
-        }, LinearLayout.LayoutParams(dp(38), dp(38)))
+            setTextColor(white)
+            background = rounded(panel, 15)
+            contentDescription = "Настройки"
+            setOnClickListener { showSettings() }
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
         header.addView(top)
         statusText = TextView(this).apply {
             text = "Подключаемся…"
@@ -158,12 +160,12 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(7), dp(10), dp(7))
             setBackgroundColor(panel)
         }
-        val navItems = listOf("Чаты" to "◉", "Заказы" to "▤", "Профиль" to "●")
+        val navItems = listOf("Чаты" to "▣", "Заказы" to "▤", "Профиль" to "♙")
         navItems.forEach { (label, glyph) ->
             val item = TextView(this).apply {
                 text = "$glyph\n$label"
                 gravity = Gravity.CENTER
-                textSize = 11f
+                textSize = 12f
                 setLineSpacing(dp(2).toFloat(), 1f)
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(if (label == currentTab) Color.WHITE else muted)
@@ -184,6 +186,7 @@ class MainActivity : Activity() {
 
     private fun showTab(tab: String) {
         authMode = false
+        settingsMode = false
         if (root.parent == null) setContentView(root)
         currentTab = tab
         navViews.forEach { (label, view) ->
@@ -419,15 +422,23 @@ class MainActivity : Activity() {
                         }
                     }
                     pendingClient = client
-                    val sessionAwareKey = browserPhpSession
-                        ?.let { "$key; PHPSESSID=$it" }
-                        ?: key
-                    Account(
-                        goldenKey = sessionAwareKey,
+                    val account = Account(
+                        goldenKey = key,
                         userAgent = userAgent,
                         timeoutMillis = 30_000,
                         client = client
-                    ).get()
+                    )
+                    // FunPayAPI keeps PHPSESSID separately and sends it beside golden_key.
+                    // Seed the value from the authenticated WebView before its first refresh.
+                    if (!browserPhpSession.isNullOrBlank()) {
+                        runCatching {
+                            account.javaClass.getDeclaredField("phpsessid").apply {
+                                isAccessible = true
+                                set(account, browserPhpSession)
+                            }
+                        }
+                    }
+                    account.get()
                 }
                 pendingClient = null
                 apiAccount = account
@@ -505,29 +516,74 @@ class MainActivity : Activity() {
     }
 
     private fun showProfile() {
+        val connected = apiAccount != null
         content.addView(card(
             apiAccount?.username ?: "Аккаунт FunPay",
-            apiAccount?.let { "Подключено к API • ID ${it.id ?: "—"}" }
-                ?: (apiErrorText?.let { "Не удалось подключиться: $it" } ?: "Войдите на FunPay. После входа приложение подключит API автоматически.")
+            apiAccount?.let { "Подключено • ID ${it.id ?: "—"}" }
+                ?: (apiErrorText?.let { "Ошибка подключения: $it" } ?: "Войди в FunPay, чтобы открыть чаты и заказы.")
         ))
-        content.addView(actionCard("Добавить аккаунт", "Войти через FunPay или сменить текущий аккаунт", "Добавить") { openWeb(pageUrl) })
-        content.addView(actionCard("Подключить API", "Вставить golden_key вручную", "Ключ") { showKeyDialog() })
-        if (apiAccount == null && readGoldenKey() != null) {
-            content.addView(actionCard("Повторить подключение", "Проверить сохранённую сессию ещё раз", "Повторить") {
-                lastAttemptedKey = null
-                readGoldenKey()?.let { connectApi(it) }
+        if (!connected) {
+            content.addView(primaryButton("Войти через FunPay") { openWeb(pageUrl) }.apply {
+                textSize = 15f
+                setPadding(dp(18), dp(16), dp(18), dp(16))
             })
+            content.addView(actionCard("Ввести ключ вручную", "Подключение по golden_key", "Ключ") { showKeyDialog() })
+            if (readGoldenKey() != null) {
+                content.addView(actionCard("Повторить подключение", "Проверить сохранённую сессию", "Повторить") {
+                    lastAttemptedKey = null
+                    readGoldenKey()?.let { connectApi(it) }
+                })
+            }
+        } else {
+            content.addView(primaryButton("Добавить аккаунт") { openWeb(pageUrl) }.apply {
+                textSize = 15f
+                setPadding(dp(18), dp(16), dp(18), dp(16))
+            })
+            content.addView(actionCard("Управление аккаунтом", "Сменить аккаунт или подключить ключ", "Открыть") { showSettings() })
         }
-        content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
+        content.addView(actionCard("Настройки", "Параметры приложения и аккаунта", "⚙") { showSettings() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  0.8.0"
+            text = "FUNPAY CLIENT  •  0.9.0"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
         })
     }
 
+    private fun showSettings() {
+        authMode = false
+        settingsMode = true
+        content.removeAllViews()
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        top.addView(secondaryButton("‹ Назад") {
+            settingsMode = false
+            showTab("Профиль")
+        })
+        top.addView(TextView(this).apply {
+            text = "Настройки"
+            textSize = 21f
+            setTextColor(white)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(14), 0, 0, 0)
+        })
+        content.addView(top)
+        content.addView(card("Аккаунт", apiAccount?.username?.let { "Подключён: $it" } ?: "Аккаунт не подключён"))
+        content.addView(actionCard("Войти через FunPay", "Открыть официальный сайт для авторизации", "Войти") { openWeb(pageUrl) })
+        content.addView(actionCard("Подключить по ключу", "Ввести golden_key вручную", "Ключ") { showKeyDialog() })
+        content.addView(actionCard("Переподключить API", "Заново проверить текущую сессию", "↻") {
+            lastAttemptedKey = null
+            readGoldenKey()?.let { connectApi(it) } ?: Toast.makeText(this, "Сначала войдите через FunPay", Toast.LENGTH_SHORT).show()
+        })
+        content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
+        content.addView(card("О приложении", "FunPay Client 0.9.0 • Тёмная тема • Ручная отправка сообщений. Автоответов нет."))
+    }
+
     private fun openWeb(url: String) {
+        settingsMode = false
         authMode = true
         chatListContainer = null
         (webView.parent as? ViewGroup)?.removeView(webView)
@@ -771,6 +827,9 @@ class MainActivity : Activity() {
         if (authMode) {
             if (::webView.isInitialized && webView.canGoBack()) webView.goBack()
             else closeAuth()
+        } else if (settingsMode) {
+            settingsMode = false
+            showTab("Профиль")
         } else if (currentTab != "Чаты") showTab("Чаты")
         else super.onBackPressed()
     }
