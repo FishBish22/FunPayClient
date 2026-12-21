@@ -276,7 +276,10 @@ class MainActivity : Activity() {
     }
 
     private fun openWeb(url: String) {
-        showTab("Диалоги")
+        currentTab = "Диалоги"
+        content.removeAllViews()
+        chatListContainer = null
+        attachWebViewIfNeeded()
         webView.loadUrl(url)
     }
 
