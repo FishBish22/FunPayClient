@@ -4,136 +4,332 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
+    private lateinit var root: LinearLayout
+    private lateinit var content: LinearLayout
     private lateinit var webView: WebView
-    private lateinit var status: TextView
+    private lateinit var statusText: TextView
+    private var currentTab = "Главная"
 
-    private val homeUrl = "https://funpay.com/"
+    private val pageUrl = "https://funpay.com/"
     private val chatsUrl = "https://funpay.com/chat/"
+
+    private val bg = Color.rgb(13, 17, 25)
+    private val panel = Color.rgb(24, 31, 43)
+    private val muted = Color.rgb(151, 164, 184)
+    private val accent = Color.rgb(67, 133, 255)
+    private val white = Color.rgb(244, 247, 252)
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CookieManager.getInstance().setAcceptCookie(true)
+        buildShell()
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(17, 20, 27))
-        }
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.WHITE)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    val cookie = CookieManager.getInstance().getCookie(pageUrl).orEmpty()
+                    val signedIn = cookie.split(";").any { it.trim().startsWith("golden_key=") }
+                    statusText.text = if (signedIn) "Сессия FunPay обнаружена" else "Войдите в аккаунт FunPay"
+                }
 
-        val header = TextView(this).apply {
-            text = "FunPay Client"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(20, 18, 20, 12)
-        }
-        root.addView(header)
-
-        status = TextView(this).apply {
-            text = "Войдите в FunPay, чтобы открыть диалоги."
-            textSize = 13f
-            setTextColor(Color.LTGRAY)
-            setPadding(20, 4, 20, 12)
-        }
-        root.addView(status)
-
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(12, 4, 12, 10)
-        }
-
-        actions.addView(makeButton("Войти", homeUrl), weightedParams())
-        actions.addView(makeButton("Диалоги", chatsUrl), weightedParams())
-        actions.addView(Button(this).apply {
-            text = "Ключ"
-            setOnClickListener { showKeyDialog() }
-        }, weightedParams())
-        root.addView(actions)
-
-        webView = WebView(this)
-        webView.setBackgroundColor(Color.WHITE)
-        webView.settings.javaScriptEnabled = true
-        webView.settings.domStorageEnabled = true
-        webView.settings.loadsImagesAutomatically = true
-        webView.settings.allowFileAccess = false
-        webView.settings.allowContentAccess = false
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                val cookies = CookieManager.getInstance().getCookie(homeUrl).orEmpty()
-                val hasKey = cookies.split(";").any { it.trim().startsWith("golden_key=") }
-                status.text = when {
-                    url?.contains("/chat") == true -> "Страница диалогов FunPay открыта."
-                    hasKey -> "Сессия FunPay обнаружена. Можно открыть диалоги."
-                    else -> "Откройте FunPay и войдите в свой аккаунт."
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                    if (request?.isForMainFrame == true) {
+                        Toast.makeText(this@MainActivity, "Не удалось загрузить страницу. Проверьте интернет.", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
+            webChromeClient = WebChromeClient()
         }
-        webView.webChromeClient = WebChromeClient()
-        CookieManager.getInstance().setAcceptCookie(true)
-
-        root.addView(webView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        setContentView(root)
-
-        if (savedInstanceState == null) webView.loadUrl(homeUrl)
+        if (savedInstanceState != null) webView.restoreState(savedInstanceState)
+        else webView.loadUrl(pageUrl)
+        showTab("Главная")
     }
 
-    private fun weightedParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    private fun buildShell() {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(14))
+        }
+        val brand = TextView(this).apply {
+            text = "FUNPAY  /  CLIENT"
+            textSize = 12f
+            letterSpacing = .16f
+            setTextColor(accent)
+            setTypeface(null, Typeface.BOLD)
+        }
+        header.addView(brand)
+        header.addView(TextView(this).apply {
+            text = "Кабинет продавца"
+            textSize = 25f
+            setTextColor(white)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(7), 0, dp(3))
+        })
+        statusText = TextView(this).apply {
+            text = "Проверяем сессию…"
+            textSize = 13f
+            setTextColor(muted)
+        }
+        header.addView(statusText)
+        root.addView(header)
 
-    private fun makeButton(label: String, url: String) = Button(this).apply {
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(12))
+        }
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = rounded(panel, 18)
+        }
+        listOf("Главная", "Диалоги", "Заказы", "Профиль").forEach { label ->
+            nav.addView(TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 11f
+                setTextColor(white)
+                setPadding(dp(5), dp(13), dp(5), dp(13))
+                setOnClickListener { showTab(label) }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        val navWrap = LinearLayout(this).apply {
+            setPadding(dp(12), dp(2), dp(12), dp(12))
+            addView(nav)
+        }
+        root.addView(navWrap)
+        setContentView(root)
+    }
+
+    private fun showTab(tab: String) {
+        currentTab = tab
+        content.removeAllViews()
+        when (tab) {
+            "Главная" -> showHome()
+            "Диалоги" -> showChats()
+            "Заказы" -> showOrders()
+            else -> showProfile()
+        }
+    }
+
+    private fun showHome() {
+        val scroll = ScrollView(this)
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(column)
+        column.addView(card("Добро пожаловать", "Управляйте переписками и заказами FunPay в одном месте. Сейчас приложение работает в безопасном ручном режиме."))
+        column.addView(section("Быстрый доступ"))
+        column.addView(actionCard("Диалоги покупателей", "Открыть переписки на FunPay", "Открыть") { showTab("Диалоги") })
+        column.addView(actionCard("Войти в аккаунт", "Авторизация на официальном сайте FunPay", "Войти") { openWeb(pageUrl) })
+        column.addView(section("Состояние подключения"))
+        column.addView(card("FunPay Web", "Данные входа хранятся только в локальной WebView-сессии приложения."))
+        content.addView(scroll)
+    }
+
+    private fun showChats() {
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(card("Диалоги", "Официальная страница переписок FunPay открывается внутри приложения. Отвечать можно вручную."))
+        column.addView(primaryButton("Открыть диалоги") { openWeb(chatsUrl) })
+        column.addView(secondaryButton("Обновить страницу") { if (::webView.isInitialized) webView.reload() })
+        content.addView(column)
+        attachWebViewIfNeeded()
+    }
+
+    private fun showOrders() {
+        content.addView(card("Заказы", "Раздел заказов пока находится в разработке. Следующий этап — список активных заказов и их статусы."))
+        content.addView(secondaryButton("Открыть FunPay") { openWeb(pageUrl) })
+    }
+
+    private fun showProfile() {
+        content.addView(card("Аккаунт FunPay", "Вход выполняется на официальном сайте. Не отправляйте golden_key другим людям."))
+        content.addView(actionCard("Войти через сайт", "Открыть страницу авторизации", "Открыть") { openWeb(pageUrl) })
+        content.addView(actionCard("Добавить golden_key", "Вставить cookie вручную", "Добавить") { showKeyDialog() })
+        content.addView(actionCard("Очистить сессию", "Удалить cookies FunPay с этого устройства", "Очистить") { confirmClearSession() })
+        content.addView(TextView(this).apply {
+            text = "FunPay Client • 0.2.0"
+            setTextColor(muted)
+            textSize = 12f
+            setPadding(dp(4), dp(18), dp(4), 0)
+        })
+    }
+
+    private fun attachWebViewIfNeeded() {
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        content.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (webView.url.isNullOrBlank()) webView.loadUrl(chatsUrl)
+    }
+
+    private fun openWeb(url: String) {
+        showTab("Диалоги")
+        webView.loadUrl(url)
+    }
+
+    private fun section(title: String) {
+        content.addView(TextView(this).apply {
+            text = title
+            textSize = 16f
+            setTextColor(white)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(4), dp(18), dp(4), dp(10))
+        })
+    }
+
+    private fun card(title: String, description: String): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = rounded(panel, 18)
+        }
+        box.addView(TextView(this).apply {
+            text = title
+            textSize = 17f
+            setTextColor(white)
+            setTypeface(null, Typeface.BOLD)
+        })
+        box.addView(TextView(this).apply {
+            text = description
+            textSize = 13f
+            setTextColor(muted)
+            setPadding(0, dp(7), 0, 0)
+        })
+        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+        return box
+    }
+
+    private fun actionCard(title: String, description: String, action: String, click: () -> Unit): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), dp(14), dp(12), dp(14))
+            background = rounded(panel, 16)
+            setOnClickListener { click() }
+        }
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(this).apply {
+            text = title; textSize = 15f; setTextColor(white); setTypeface(null, Typeface.BOLD)
+        })
+        texts.addView(TextView(this).apply {
+            text = description; textSize = 12f; setTextColor(muted); setPadding(0, dp(4), 0, 0)
+        })
+        box.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        box.addView(TextView(this).apply {
+            text = action; textSize = 12f; setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = rounded(accent, 12)
+        })
+        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        return box
+    }
+
+    private fun primaryButton(label: String, click: () -> Unit) = Button(this).apply {
         text = label
-        setOnClickListener { webView.loadUrl(url) }
+        setOnClickListener { click() }
+    }
+
+    private fun secondaryButton(label: String, click: () -> Unit) = Button(this).apply {
+        text = label
+        setOnClickListener { click() }
     }
 
     private fun showKeyDialog() {
         val input = EditText(this).apply {
-            hint = "Вставьте значение golden_key"
+            hint = "Значение golden_key"
             singleLine = true
-            setPadding(24, 16, 24, 16)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         AlertDialog.Builder(this)
             .setTitle("Добавить golden_key")
-            .setMessage("Ключ будет добавлен как cookie для funpay.com в локальную WebView-сессию. Для полноценного входа также может потребоваться активная сессия сайта.")
+            .setMessage("Ключ будет сохранён как cookie funpay.com на этом устройстве.")
             .setView(input)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Применить") { _, _ ->
                 val key = input.text.toString().trim()
-                if (key.isNotEmpty() && !key.contains(";") && !key.contains("\n")) {
-                    CookieManager.getInstance().setCookie(
-                        homeUrl,
-                        "golden_key=$key; Path=/; Secure; SameSite=Lax"
-                    ) {
-                        CookieManager.getInstance().flush()
-                        status.text = "Ключ добавлен в cookie. Обновите страницу или откройте диалоги."
-                    }
+                if (!SessionKeyValidator.isValid(key)) {
+                    Toast.makeText(this, "Проверьте значение ключа", Toast.LENGTH_SHORT).show()
                 } else {
-                    status.text = "Ключ пустой или содержит недопустимые символы."
+                    CookieManager.getInstance().setCookie(pageUrl, "golden_key=$key; Path=/; Secure; SameSite=Lax") {
+                        CookieManager.getInstance().flush()
+                        statusText.text = "Ключ добавлен. Обновите страницу FunPay."
+                        Toast.makeText(this, "Cookie добавлена локально", Toast.LENGTH_SHORT).show()
+                    }
                 }
-            }
-            .show()
+            }.show()
     }
 
+    private fun confirmClearSession() {
+        AlertDialog.Builder(this)
+            .setTitle("Очистить сессию?")
+            .setMessage("Придётся войти в FunPay заново.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Очистить") { _, _ ->
+                CookieManager.getInstance().removeAllCookies {
+                    CookieManager.getInstance().flush()
+                    statusText.text = "Сессия очищена"
+                    Toast.makeText(this, "Cookies удалены", Toast.LENGTH_SHORT).show()
+                    showTab("Профиль")
+                }
+            }.show()
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
-        if (::webView.isInitialized && webView.canGoBack()) webView.goBack()
+        if (::webView.isInitialized && webView.parent != null && webView.canGoBack()) webView.goBack()
+        else if (currentTab != "Главная") showTab("Главная")
         else super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         if (::webView.isInitialized) webView.saveState(outState)
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        if (::webView.isInitialized) {
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.destroy()
+        }
+        super.onDestroy()
     }
 }
