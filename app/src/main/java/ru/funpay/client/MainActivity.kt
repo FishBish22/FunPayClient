@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private var connectingKey: String? = null
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var chatListContainer: LinearLayout? = null
+    private var ordersListContainer: LinearLayout? = null
     private var chatMessagesContainer: LinearLayout? = null
     private var activeChatId: Int? = null
     private var activeChatName: String = "Покупатель"
@@ -384,9 +385,55 @@ class MainActivity : Activity() {
     }
 
     private fun showOrders() {
-        content.addView(card("Заказы", "Список заказов загружается с официального FunPay. Просмотр и дальнейшие действия остаются ручными."))
-        attachWebViewIfNeeded()
-        if (webView.url != "https://funpay.com/orders/") webView.loadUrl("https://funpay.com/orders/")
+        if (apiAccount == null) {
+            content.addView(card("Заказы", "Войдите в FunPay или подключите golden_key, чтобы загрузить список продаж."))
+            content.addView(primaryButton("Открыть заказы на FunPay") { openWeb("https://funpay.com/orders/") })
+            return
+        }
+
+        val scroll = ScrollView(this)
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(card("Мои продажи", "Заказы загружаются напрямую из FunPay. Все действия с заказами остаются ручными."))
+        column.addView(secondaryButton("Обновить заказы") { loadOrdersFromApi() })
+        ordersListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(ordersListContainer)
+        scroll.addView(column)
+        content.addView(scroll)
+        loadOrdersFromApi()
+    }
+
+    private fun loadOrdersFromApi() {
+        val account = apiAccount ?: return
+        statusText.text = "Загружаем заказы FunPay…"
+        appScope.launch {
+            try {
+                val orders = withContext(Dispatchers.IO) {
+                    account.getSells(
+                        includePaid = true,
+                        includeClosed = true,
+                        includeRefunded = true
+                    ).second
+                }
+                ordersListContainer?.removeAllViews()
+                if (orders.isEmpty()) {
+                    ordersListContainer?.addView(card("Продаж пока нет", "FunPay не вернул заказы для этого аккаунта."))
+                } else {
+                    orders.forEach { order ->
+                        ordersListContainer?.addView(
+                            card(
+                                "Заказ #${order.id}",
+                                "${order.description}\nПокупатель: ${order.buyerUsername}\nСумма: ${order.price} ${order.currency}\nСтатус: ${order.status}"
+                            )
+                        )
+                    }
+                }
+                statusText.text = "Заказы загружены • всего: ${orders.size}"
+            } catch (error: Exception) {
+                statusText.text = "Не удалось обновить заказы"
+                ordersListContainer?.removeAllViews()
+                ordersListContainer?.addView(card("Ошибка загрузки заказов", error.message ?: "Проверьте соединение и сессию FunPay."))
+            }
+        }
     }
 
     private fun showProfile() {
