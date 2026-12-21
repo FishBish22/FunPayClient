@@ -22,6 +22,13 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.pomidorka.funpay.Account
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
@@ -29,6 +36,9 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var statusText: TextView
     private var currentTab = "Главная"
+    private var apiAccount: Account? = null
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var chatListContainer: LinearLayout? = null
 
     private val pageUrl = "https://funpay.com/"
     private val chatsUrl = "https://funpay.com/chat/"
@@ -164,13 +174,80 @@ class MainActivity : Activity() {
     }
 
     private fun showChats() {
+        if (apiAccount == null) {
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            column.addView(card("Диалоги покупателей", "Подключите golden_key в профиле, чтобы загрузить настоящий список чатов. Без ключа доступна веб-версия FunPay."))
+            column.addView(primaryButton("Открыть веб-версию") { openWeb(chatsUrl) })
+            content.addView(column)
+            attachWebViewIfNeeded()
+            if (webView.url != chatsUrl) webView.loadUrl(chatsUrl)
+            return
+        }
+
+        val scroll = ScrollView(this)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(card("Диалоги", "Официальная страница переписок FunPay открывается внутри приложения. Отвечать можно вручную."))
-        column.addView(primaryButton("Открыть диалоги") { openWeb(chatsUrl) })
-        column.addView(secondaryButton("Обновить страницу") { if (::webView.isInitialized) webView.reload() })
-        content.addView(column)
+        column.addView(card("Диалоги покупателей", "Список загружается напрямую из FunPay. Нажмите на покупателя, чтобы открыть переписку."))
+        column.addView(secondaryButton("Обновить список") { loadChatsFromApi() })
+        chatListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(chatListContainer)
+        scroll.addView(column)
+        content.addView(scroll)
+        loadChatsFromApi()
+    }
+
+    private fun loadChatsFromApi() {
+        val account = apiAccount ?: return
+        statusText.text = "Загружаем диалоги FunPay…"
+        appScope.launch {
+            try {
+                val chats = withContext(Dispatchers.IO) { account.requestChats() }
+                chatListContainer?.removeAllViews()
+                if (chats.isEmpty()) {
+                    chatListContainer?.addView(card("Пока нет диалогов", "FunPay не вернул сохранённые чаты для этого аккаунта."))
+                } else {
+                    chats.forEach { chat ->
+                        chatListContainer?.addView(
+                            actionCard(
+                                chat.name ?: "Покупатель",
+                                chat.lastMessageText.ifBlank { "Нет текста последнего сообщения" },
+                                if (chat.unread) "Новое" else "Открыть"
+                            ) { openChat(chat.id) }
+                        )
+                    }
+                }
+                statusText.text = "API подключён • диалогов: ${chats.size}"
+            } catch (error: Exception) {
+                statusText.text = "Не удалось обновить диалоги"
+                Toast.makeText(this@MainActivity, error.message ?: "Ошибка FunPay API", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun openChat(chatId: Int) {
+        content.removeAllViews()
+        chatListContainer = null
         attachWebViewIfNeeded()
-        if (webView.url != chatsUrl) webView.loadUrl(chatsUrl)
+        webView.loadUrl("${chatsUrl}?node=$chatId")
+    }
+
+    private fun connectApi(key: String) {
+        statusText.text = "Проверяем golden_key через FunPay API…"
+        appScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val account = Account(key).get()
+                    val chats = account.requestChats()
+                    account to chats
+                }
+                apiAccount = result.first
+                statusText.text = "Подключено: ${result.first.username ?: "FunPay"}"
+                showTab("Диалоги")
+            } catch (error: Exception) {
+                apiAccount = null
+                statusText.text = "Не удалось подключить API"
+                Toast.makeText(this@MainActivity, error.message ?: "Ключ не принят FunPay", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun showOrders() {
@@ -289,8 +366,9 @@ class MainActivity : Activity() {
                 } else {
                     CookieManager.getInstance().setCookie(pageUrl, "golden_key=$key; Path=/; Secure; SameSite=Lax") {
                         CookieManager.getInstance().flush()
-                        statusText.text = "Ключ добавлен. Обновите страницу FunPay."
-                        Toast.makeText(this, "Cookie добавлена локально", Toast.LENGTH_SHORT).show()
+                        statusText.text = "Cookie добавлена. Проверяем API…"
+                        Toast.makeText(this, "Ключ сохранён в WebView-сессии", Toast.LENGTH_SHORT).show()
+                        connectApi(key)
                     }
                 }
             }.show()
@@ -335,6 +413,7 @@ class MainActivity : Activity() {
             (webView.parent as? ViewGroup)?.removeView(webView)
             webView.destroy()
         }
+        appScope.cancel()
         super.onDestroy()
     }
 }
