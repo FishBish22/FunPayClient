@@ -38,5 +38,6 @@ dependencies {
     implementation("io.ktor:ktor-client-okhttp:3.5.2")
     implementation("io.coil-kt:coil:2.7.0")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
+    implementation("com.google.android.material:material:1.13.0")
     testImplementation("junit:junit:4.13.2")
 }
