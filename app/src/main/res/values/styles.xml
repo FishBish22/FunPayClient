@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="FunPayTheme" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="FunPayTheme" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/funpay_primary</item>
         <item name="colorSecondary">@color/funpay_primary</item>
         <item name="colorSurface">@color/funpay_surface</item>
         <item name="android:windowBackground">@color/funpay_background</item>
         <item name="android:statusBarColor">@color/funpay_background</item>
         <item name="android:navigationBarColor">@color/funpay_background</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorAccent">@color/funpay_primary</item>
     </style>
 </resources>

@@ -88,11 +88,12 @@ class MainActivity : Activity() {
     private val pageUrl = "https://funpay.com/"
     private val chatsUrl = "https://funpay.com/chat/"
 
-    private val bg = Color.rgb(7, 8, 11)
-    private val panel = Color.rgb(20, 22, 27)
-    private val muted = Color.rgb(143, 149, 161)
+    private val bg = Color.rgb(240, 243, 248)
+    private val panel = Color.WHITE
+    private val muted = Color.rgb(96, 106, 124)
     private val accent = Color.rgb(48, 119, 255)
-    private val white = Color.rgb(244, 247, 252)
+    private val white = Color.rgb(17, 24, 39)
+    private val cardBorder = Color.rgb(223, 230, 240)
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,7 +103,8 @@ class MainActivity : Activity() {
         }
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        window.decorView.systemUiVisibility = 0
+        window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+                if (Build.VERSION.SDK_INT >= 26) android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
         CookieManager.getInstance().setAcceptCookie(true)
         favoriteChatIds.addAll(getSharedPreferences("funpay_ui", MODE_PRIVATE).getStringSet("favorite_chats", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() })
         buildShell()
@@ -192,7 +194,7 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(7), dp(10), dp(7))
             setBackgroundColor(panel)
         }
-        val navItems = listOf("Чаты" to "▣", "Заказы" to "▤", "Лоты" to "◇", "Профиль" to "♙")
+        val navItems = listOf("Чаты" to "▣", "Заказы" to "▤", "Лоты" to "◇", "Управление" to "⚙", "Профиль" to "♙")
         navItems.forEach { (label, glyph) ->
             val item = TextView(this).apply {
                 text = "$glyph\n$label"
@@ -230,6 +232,7 @@ class MainActivity : Activity() {
             "Чаты" -> showChats()
             "Заказы" -> showOrders()
             "Лоты" -> showLots()
+            "Управление" -> showControl()
             else -> showProfile()
         }
     }
@@ -304,12 +307,12 @@ class MainActivity : Activity() {
                 }
                 val chatAvatar = ImageView(this).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = rounded(Color.rgb(38, 65, 105), 50)
+                    background = rounded(Color.rgb(222, 229, 240), 50)
                     clipToOutline = true
                     contentDescription = "Аватар: ${chat.name ?: "Покупатель"}"
                     setImageDrawable(android.graphics.drawable.GradientDrawable().apply {
                         shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(Color.rgb(38, 65, 105))
+                        setColor(Color.rgb(222, 229, 240))
                     })
                 }
                 item.addView(chatAvatar, LinearLayout.LayoutParams(dp(46), dp(46)))
@@ -638,34 +641,41 @@ class MainActivity : Activity() {
                 if (messages.isEmpty()) {
                     target.addView(card("Пока нет сообщений", "В этой переписке пока нет сообщений."))
                 } else {
-                    messages.forEach { message ->
+messages.forEach { message ->
                         val own = message.byBot || message.authorId == account.id
                         val sender = message.authorName ?: if (own) "Вы" else chatName
-                        val bubble = LinearLayout(this@MainActivity).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(13), dp(9), dp(13), dp(10))
-                            background = rounded(if (own) Color.rgb(34, 83, 158) else Color.rgb(27, 30, 37), 17)
-                        }
-                        bubble.addView(TextView(this@MainActivity).apply {
-                            text = sender
-                            textSize = 11f
-                            setTextColor(if (own) Color.rgb(196, 218, 255) else Color.rgb(112, 166, 255))
-                            setTypeface(null, Typeface.BOLD)
-                        })
-                        val visibleText = (message.text.ifBlank {
+                        val rawText = message.text.ifBlank {
                             Html.fromHtml(message.html, Html.FROM_HTML_MODE_COMPACT).toString()
                                 .replace(Regex("\\s+"), " ").trim()
-                        }).let { raw ->
-                            raw.replace(Regex("^(?:\\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\\s*)+"), "")
-                                .replace(Regex("^\\S+\\s+\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\s+"), "")
-                                .trim()
-                                .ifBlank { raw }
+                        }
+                        val dateLabel = Regex("\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}").find(rawText)?.value
+                        val visibleText = rawText
+                            .replace(Regex("^(?:\\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\\s*)+"), "")
+                            .replace(Regex("^\\S+\\s+\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}\\s+"), "")
+                            .trim()
+                            .ifBlank { rawText }
+                        val bubble = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(14), dp(10), dp(14), dp(9))
+                            background = if (own) rounded(accent, 18) else GradientDrawable().apply {
+                                setColor(Color.WHITE)
+                                cornerRadius = dp(18).toFloat()
+                                setStroke(dp(1), cardBorder)
+                            }
+                        }
+                        if (!own) {
+                            bubble.addView(TextView(this@MainActivity).apply {
+                                text = sender
+                                textSize = 11f
+                                setTextColor(accent)
+                                setTypeface(null, Typeface.BOLD)
+                            })
                         }
                         val bodyView = TextView(this@MainActivity).apply {
                             text = visibleText.ifBlank { if (message.imageLink != null) "📷 Изображение" else "Сообщение без текста" }
                             textSize = 15f
-                            setTextColor(Color.WHITE)
-                            setPadding(0, dp(5), 0, 0)
+                            setTextColor(if (own) Color.WHITE else white)
+                            setPadding(0, if (!own) dp(3) else 0, 0, 0)
                             setLineSpacing(dp(3).toFloat(), 1.05f)
                             setTextIsSelectable(true)
                         }
@@ -682,7 +692,7 @@ class MainActivity : Activity() {
                                 adjustViewBounds = true
                                 maxHeight = dp(240)
                                 contentDescription = "Изображение из сообщения"
-                                background = rounded(Color.rgb(38, 42, 52), 12)
+                                background = rounded(Color.rgb(228, 234, 242), 12)
                                 clipToOutline = true
                                 setOnClickListener {
                                     runCatching {
@@ -697,10 +707,19 @@ class MainActivity : Activity() {
                             })
                             messageImage.load(imageUrl) {
                                 crossfade(true)
-                                placeholder(rounded(Color.rgb(38, 42, 52), 12))
-                                error(rounded(Color.rgb(38, 42, 52), 12))
+                                placeholder(rounded(Color.rgb(228, 234, 242), 12))
+                                error(rounded(Color.rgb(228, 234, 242), 12))
                             }
                             }
+                        }
+                        dateLabel?.let { stamp ->
+                            bubble.addView(TextView(this@MainActivity).apply {
+                                text = stamp
+                                textSize = 10f
+                                setTextColor(if (own) Color.argb(195, 255, 255, 255) else Color.rgb(152, 162, 179))
+                                gravity = Gravity.END
+                                setPadding(0, dp(4), 0, 0)
+                            })
                         }
                         bubble.setOnLongClickListener {
                             MaterialAlertDialogBuilder(this@MainActivity)
@@ -724,12 +743,12 @@ class MainActivity : Activity() {
                         }
                         val avatar = ImageView(this@MainActivity).apply {
                             scaleType = ImageView.ScaleType.CENTER_CROP
-                            background = rounded(if (own) Color.rgb(48, 119, 255) else Color.rgb(54, 65, 87), 50)
+                            background = rounded(if (own) accent else Color.rgb(222, 229, 240), 50)
                             clipToOutline = true
                             contentDescription = "Аватар: $sender"
                             setImageDrawable(android.graphics.drawable.GradientDrawable().apply {
                                 shape = android.graphics.drawable.GradientDrawable.OVAL
-                                setColor(if (own) Color.rgb(48, 119, 255) else Color.rgb(54, 65, 87))
+                                setColor(if (own) accent else Color.rgb(222, 229, 240))
                             })
                         }
                         if (!own && message.authorId > 0) loadChatAvatar(message.authorId, sender, avatar)
@@ -739,11 +758,11 @@ class MainActivity : Activity() {
                             gravity = if (own) Gravity.END else Gravity.START
                             setPadding(dp(2), dp(5), dp(2), dp(5))
                             if (own) {
-                                addView(bubble, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(48) })
+                                addView(bubble, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(56) })
                                 addView(avatar, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(8) })
                             } else {
                                 addView(avatar, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(8) })
-                                addView(bubble, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(48) })
+                                addView(bubble, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(56) })
                             }
                         }
                         target.addView(row, LinearLayout.LayoutParams(-1, -2))
@@ -771,7 +790,7 @@ class MainActivity : Activity() {
                         crossfade(true)
                         placeholder(android.graphics.drawable.GradientDrawable().apply {
                             shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(Color.rgb(54, 65, 87))
+                            setColor(Color.rgb(222, 229, 240))
                         })
                     }
                 }
@@ -1462,13 +1481,13 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(15), dp(15), dp(15), dp(15))
-            background = rounded(Color.rgb(20, 22, 27), 17)
+            background = rounded(panel, 17)
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(TextView(this).apply { text = number; textSize = 15f; setTextColor(white); setTypeface(null, Typeface.BOLD) }, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(TextView(this).apply {
             text = state; textSize = 10f; setTextColor(accent)
-            setPadding(dp(8), dp(5), dp(8), dp(5)); background = rounded(Color.rgb(29, 32, 39), 8)
+            setPadding(dp(8), dp(5), dp(8), dp(5)); background = rounded(Color.rgb(226, 236, 255), 8)
         })
         box.addView(top)
         box.addView(TextView(this).apply { text = description; textSize = 13f; setTextColor(white); setPadding(0, dp(10), 0, dp(9)) })
@@ -1520,7 +1539,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setTypeface(null, Typeface.BOLD)
-            background = rounded(Color.rgb(34, 57, 91), 15)
+            background = rounded(accent, 15)
         }
         box.addView(avatar, LinearLayout.LayoutParams(dp(44), dp(44)))
         val texts = LinearLayout(this).apply {
@@ -1570,9 +1589,136 @@ class MainActivity : Activity() {
         setTextColor(white)
         setTypeface(null, Typeface.BOLD)
         setPadding(dp(14), dp(10), dp(14), dp(10))
-        background = rounded(Color.rgb(31, 35, 44), 12)
+        background = rounded(Color.rgb(233, 238, 246), 12)
         isClickable = true
         setOnClickListener { click() }
+    }
+
+    private fun showControl() {
+        val scroll = ScrollView(this)
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(column)
+        content.addView(scroll)
+
+        column.addView(card("Управление", "Автоподнятие, автоответчик, приветствия и автовыдача — по мотивам FunPay Tools. Всё работает в фоне через сервис мониторинга: держи приложение активным и в настройках телефона отключи оптимизацию батареи для FunPay Client."))
+        column.addView(section("Автоподнятие лотов"))
+        column.addView(settingSwitch("Автоподнятие по таймеру", "Периодически поднимать лоты в выбранных категориях", "raise"))
+        column.addView(settingEditor("ID категорий (игр) через запятую", "Например: 999, 30, 443", "raise_categories", multiline = false))
+        column.addView(settingEditor("Интервал, минут", "По умолчанию 20", "raise_interval_min", multiline = false, numeric = true))
+        column.addView(automationInfoCard("Последний запуск поднятия", "last_raise"))
+        column.addView(section("Автоответчик"))
+        column.addView(settingSwitch("Автоответ по триггерам", "Отвечать автоматически, если в сообщении есть ключевое слово", "auto_reply"))
+        column.addView(settingEditor(
+            "Триггеры и ответы",
+            "По строке на правило: слово=ответ\nПример: сколько=Отвечу в течение 5 минут!\nПеременные: \$username, \$date",
+            "triggers"
+        ))
+        column.addView(section("Приветствие"))
+        column.addView(settingSwitch("Приветственное сообщение", "Отвечать покупателю, который написал впервые. Кулдаун — на каждый диалог", "greeting"))
+        column.addView(settingEditor("Текст приветствия", "Привет! Уже смотрю твой заказ — отвечу в течение пары минут.", "greeting_text"))
+        column.addView(settingEditor("Кулдаун приветствия, часов", "По умолчанию 24", "greeting_hours", multiline = false, numeric = true))
+        column.addView(section("Автовыдача"))
+        column.addView(settingSwitch("Сообщение после оплаты", "Когда заказ оплачен — отправлять текст выдачи покупателю в чат", "delivery"))
+        column.addView(settingEditor("Текст выдачи после оплаты", "Оплата получена! Отправляю товар — проверь сообщения.\nПеременные: \$username, \$order", "delivery_text"))
+        column.addView(section("Фон"))
+        column.addView(card("Работа в фоне", "Автоподнятие и автоответы крутятся в службе мониторинга сообщений. Система может её усыпить: Xiaomi, Samsung и Huawei попроси разрешить фоновый запуск для FunPay Client."))
+    }
+
+    private fun settingSwitch(title: String, subtitle: String, prefKey: String): View {
+        val prefs = getSharedPreferences("funpay_automation", MODE_PRIVATE)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(8), dp(10))
+            background = rounded(panel, 17)
+        }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        texts.addView(TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTextColor(white)
+            setTypeface(null, Typeface.BOLD)
+        })
+        texts.addView(TextView(this).apply {
+            text = subtitle
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, dp(3), 0, 0)
+        })
+        val toggle = android.widget.Switch(this).apply {
+            isChecked = prefs.getBoolean(prefKey, false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(prefKey, checked).apply()
+            }
+        }
+        row.addView(texts)
+        row.addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        row.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        return row
+    }
+
+    private fun settingEditor(title: String, hint: String, prefKey: String, multiline: Boolean = true, numeric: Boolean = false): View {
+        val prefs = getSharedPreferences("funpay_automation", MODE_PRIVATE)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = rounded(panel, 17)
+        }
+        box.addView(TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTextColor(white)
+            setTypeface(null, Typeface.BOLD)
+        })
+        val input = EditText(this).apply {
+            this.hint = hint
+            setText(prefs.getString(prefKey, "").orEmpty())
+            textSize = 13f
+            setTextColor(white)
+            setHintTextColor(muted)
+            if (numeric) {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setSingleLine(true)
+            } else if (multiline) {
+                minLines = 3
+                gravity = Gravity.TOP or Gravity.START
+            }
+            background = rounded(Color.rgb(240, 243, 248), 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        box.addView(input, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        box.addView(secondaryButton("Сохранить") {
+            prefs.edit().putString(prefKey, input.text.toString()).apply()
+            Toast.makeText(this, "Сохранено", Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        return box
+    }
+
+    private fun automationInfoCard(title: String, prefKey: String): View {
+        val prefs = getSharedPreferences("funpay_automation", MODE_PRIVATE)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(Color.rgb(226, 233, 246), 17)
+        }
+        box.addView(TextView(this).apply {
+            text = title
+            textSize = 12f
+            setTextColor(muted)
+            setTypeface(null, Typeface.BOLD)
+        })
+        box.addView(TextView(this).apply {
+            text = prefs.getString(prefKey, "").orEmpty().ifBlank { "Ещё не запускалось" }
+            textSize = 13f
+            setTextColor(white)
+            setPadding(0, dp(5), 0, 0)
+        })
+        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        return box
     }
 
     private fun showKeyDialog() {

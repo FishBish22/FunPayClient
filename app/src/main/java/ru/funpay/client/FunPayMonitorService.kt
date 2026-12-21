@@ -30,6 +30,7 @@ class FunPayMonitorService : Service() {
     private var account: Account? = null
     private var runner: Runner? = null
     private var client: HttpClient? = null
+    private var raiseJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -77,26 +78,36 @@ class FunPayMonitorService : Service() {
                 val monitor = Runner(acc, loadMessages = true, loadOrders = true)
                 runner = monitor
                 updateNotification("Мониторинг сообщений и заказов активен")
+                startRaiseLoop()
                 for (event in monitor.listen(requestsDelay = 20, ignoreExceptions = false)) {
                     when (event) {
                         is NewMessageEvent -> {
                             val msg = event.message
-                            if (msg.authorId != acc.id) notifyEvent(
-                                "Новое сообщение: ${msg.authorName ?: "Покупатель"}",
-                                msg.text.ifBlank { "Получено новое сообщение" },
-                                "message-${msg.chatId}"
+                            if (msg.authorId != acc.id) {
+                                FunPayAutomation.onNewMessage(this@FunPayMonitorService, acc, msg)
+                                notifyEvent(
+                                    "Новое сообщение: ${msg.authorName ?: "Покупатель"}",
+                                    msg.text.ifBlank { "Получено новое сообщение" },
+                                    "message-${msg.chatId}"
+                                )
+                            }
+                        }
+                        is NewOrderEvent -> {
+                            FunPayAutomation.onOrderStatus(this@FunPayMonitorService, acc, event.order)
+                            notifyEvent(
+                                "Новый заказ #${event.order.id}",
+                                "${event.order.buyerUsername}: ${event.order.description}",
+                                "order-${event.order.id}"
                             )
                         }
-                        is NewOrderEvent -> notifyEvent(
-                            "Новый заказ #${event.order.id}",
-                            "${event.order.buyerUsername}: ${event.order.description}",
-                            "order-${event.order.id}"
-                        )
-                        is OrderStatusChangedEvent -> notifyEvent(
-                            "Изменился заказ #${event.order.id}",
-                            "Новый статус: ${event.order.status}",
-                            "status-${event.order.id}"
-                        )
+                        is OrderStatusChangedEvent -> {
+                            FunPayAutomation.onOrderStatus(this@FunPayMonitorService, acc, event.order)
+                            notifyEvent(
+                                "Изменился заказ #${event.order.id}",
+                                "Новый статус: ${event.order.status}",
+                                "status-${event.order.id}"
+                            )
+                        }
                         else -> Unit
                     }
                 }
@@ -104,6 +115,8 @@ class FunPayMonitorService : Service() {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                raiseJob?.cancel()
+                raiseJob = null
                 runner?.close()
                 runner = null
                 account?.close()
@@ -120,6 +133,39 @@ class FunPayMonitorService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun startRaiseLoop() {
+        raiseJob?.cancel()
+        raiseJob = scope.launch {
+            var lastRun = 0L
+            while (isActive) {
+                delay(30_000L)
+                try {
+                    val ctx = this@FunPayMonitorService
+                    if (!AutomationStore.raiseEnabled(ctx)) continue
+                    val interval = AutomationStore.raiseIntervalMillis(ctx)
+                    val now = System.currentTimeMillis()
+                    if (now - lastRun < interval) continue
+                    lastRun = now
+                    val acc = account ?: continue
+                    val categories = AutomationStore.raiseCategories(ctx)
+                    val stamp = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                    if (categories.isEmpty()) {
+                        AutomationStore.setLastRaiseResult(ctx, "$stamp: укажи ID категорий во вкладке «Управление»")
+                    } else {
+                        val results = categories.map { categoryId ->
+                            val attempt = runCatching { acc.raiseLots(categoryId) }
+                            if (attempt.isSuccess) "кат. $categoryId ✓"
+                            else "кат. $categoryId ✗ " + (attempt.exceptionOrNull()?.message?.take(48) ?: "ошибка")
+                        }
+                        AutomationStore.setLastRaiseResult(ctx, "$stamp: " + results.joinToString("; "))
+                    }
+                } catch (_: Exception) {
+                    delay(60_000L)
+                }
+            }
+        }
     }
 
     private fun createChannel() {
