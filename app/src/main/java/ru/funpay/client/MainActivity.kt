@@ -754,6 +754,18 @@ class MainActivity : Activity() {
                 if (orders.isEmpty()) {
                     target.addView(card("Продаж пока нет", "FunPay не вернул заказы для этого аккаунта."))
                 } else {
+                    val paidOrders = orders.filter { it.status == ru.pomidorka.funpay.OrderStatus.PAID }
+                    val closedCount = orders.count { it.status == ru.pomidorka.funpay.OrderStatus.CLOSED }
+                    val refundCount = orders.count { it.status == ru.pomidorka.funpay.OrderStatus.REFUNDED }
+                    val totals = paidOrders.groupBy { it.currency }.entries.joinToString(" • ") { entry ->
+                        val symbol = when (entry.key) {
+                            ru.pomidorka.funpay.Currency.RUB -> "₽"
+                            ru.pomidorka.funpay.Currency.USD -> "$"
+                            ru.pomidorka.funpay.Currency.EUR -> "€"
+                        }
+                        String.format(java.util.Locale.US, "%.2f %s", entry.value.sumOf { it.price }, symbol)
+                    }.ifBlank { "—" }
+                    target.addView(card("Сводка продаж", "Оплачено: ${paidOrders.size}  •  Закрыто: $closedCount  •  Возвраты: $refundCount\nСумма оплаченных: $totals"))
                     val search = EditText(this@MainActivity).apply {
                         hint = "Поиск по номеру, товару или покупателю"
                         textSize = 13f
@@ -783,7 +795,7 @@ class MainActivity : Activity() {
                         }
                         if (filtered.isEmpty()) results.addView(card("Ничего не найдено", "Измени поиск или фильтр."))
                         else filtered.forEach { order ->
-                            val item = orderCard("Заказ #" + order.id, order.description, order.buyerUsername, order.price.toString() + " " + order.currency, order.status.toString())
+                            val item = orderCard("Заказ #" + order.id, order.description, order.buyerUsername, order.price.toString() + " " + order.currency, when (order.status) { ru.pomidorka.funpay.OrderStatus.PAID -> "Оплачен"; ru.pomidorka.funpay.OrderStatus.CLOSED -> "Закрыт"; ru.pomidorka.funpay.OrderStatus.REFUNDED -> "Возврат" })
                             item.setOnClickListener { showOrderDetails(order.id) }
                             results.addView(item)
                         }
