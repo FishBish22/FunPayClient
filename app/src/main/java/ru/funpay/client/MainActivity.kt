@@ -83,6 +83,7 @@ class MainActivity : Activity() {
     private var activeChatId: Int? = null
     private var activeChatName: String = "Покупатель"
     private val pickImageRequestCode = 7104
+    private val favoriteChatIds = mutableSetOf<Int>()
 
     private val pageUrl = "https://funpay.com/"
     private val chatsUrl = "https://funpay.com/chat/"
@@ -103,6 +104,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
         CookieManager.getInstance().setAcceptCookie(true)
+        favoriteChatIds.addAll(getSharedPreferences("funpay_ui", MODE_PRIVATE).getStringSet("favorite_chats", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() })
         buildShell()
 
         webView = WebView(this).apply {
@@ -285,9 +287,9 @@ class MainActivity : Activity() {
         val target = chatListContainer ?: return
         target.removeAllViews()
         val query = chatQuery.trim()
-        val visibleChats = if (query.isBlank()) chats else chats.filter {
+        val visibleChats = (if (query.isBlank()) chats else chats.filter {
             it.name.orEmpty().contains(query, ignoreCase = true) || it.lastMessageText.contains(query, ignoreCase = true)
-        }
+        }).sortedWith(compareByDescending<ChatShortcut> { it.id in favoriteChatIds }.thenByDescending { it.unread })
         if (visibleChats.isEmpty()) {
             target.addView(if (query.isBlank()) card("Пока нет диалогов", "FunPay не вернул сохранённые чаты для этого аккаунта.") else card("Ничего не найдено", "Попробуй изменить запрос поиска."))
         } else {
@@ -348,6 +350,20 @@ class MainActivity : Activity() {
                     setPadding(0, dp(5), 0, 0)
                 })
                 item.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                item.addView(TextView(this).apply {
+                    text = if (chat.id in favoriteChatIds) "★" else "☆"
+                    textSize = 21f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (chat.id in favoriteChatIds) Color.rgb(255, 196, 72) else muted)
+                    contentDescription = if (chat.id in favoriteChatIds) "Убрать из избранного" else "В избранное"
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    setOnClickListener { view ->
+                        if (!favoriteChatIds.add(chat.id)) favoriteChatIds.remove(chat.id)
+                        getSharedPreferences("funpay_ui", MODE_PRIVATE).edit()
+                            .putStringSet("favorite_chats", favoriteChatIds.map { it.toString() }.toSet()).apply()
+                        renderChats(chats)
+                    }
+                })
                 item.addView(TextView(this).apply {
                     text = "›"
                     textSize = 24f
@@ -1219,7 +1235,7 @@ class MainActivity : Activity() {
         }
         content.addView(actionCard("Настройки", "Параметры приложения и аккаунта", "⚙") { showSettings() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  1.5.0"
+            text = "FUNPAY CLIENT  •  1.7.2"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -1256,7 +1272,7 @@ class MainActivity : Activity() {
         })
         content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
         content.addView(card("Фоновый режим", "Мониторинг новых сообщений и заказов работает через системное уведомление, пока Android разрешает фоновую службу."))
-        content.addView(card("О приложении", "FunPay Client 1.5.0 • Нативный профиль и отзывы • Ручная отправка сообщений. Автоответов нет."))
+        content.addView(card("О приложении", "FunPay Client 1.7.2 • Чаты, заказы, лоты, профиль, избранные диалоги и шаблоны сообщений. Автоответов нет."))
     }
 
     private fun openWeb(url: String) {
