@@ -184,7 +184,7 @@ class MainActivity : Activity() {
         scroll.addView(column)
         column.addView(card("Добро пожаловать", "Управляйте переписками и заказами FunPay в одном месте. Сейчас приложение работает в безопасном ручном режиме."))
         column.addView(section("Быстрый доступ"))
-        column.addView(actionCard("Диалоги покупателей", "Открыть переписки на FunPay", "Открыть") { showTab("Диалоги") })
+        column.addView(actionCard("Диалоги покупателей", "Открыть переписки на FunPay", "Открыть") { showTab("Чаты") })
         column.addView(actionCard("Войти в аккаунт", "Авторизация на официальном сайте FunPay", "Войти") { openWeb(pageUrl) })
         column.addView(section("Состояние подключения"))
         column.addView(card("FunPay Web", "Данные входа хранятся только в локальной WebView-сессии приложения."))
@@ -250,7 +250,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(secondaryButton("← Диалоги") { showTab("Диалоги") }, LinearLayout.LayoutParams(-2, -2))
+        header.addView(secondaryButton("← Диалоги") { showTab("Чаты") }, LinearLayout.LayoutParams(-2, -2))
         header.addView(TextView(this).apply {
             text = chatName
             textSize = 17f
@@ -370,7 +370,7 @@ class MainActivity : Activity() {
                 }
                 apiAccount = result.first
                 statusText.text = "Подключено: ${result.first.username ?: "FunPay"}"
-                showTab("Диалоги")
+                showTab("Чаты")
             } catch (error: Exception) {
                 apiAccount = null
                 connectingKey = null
