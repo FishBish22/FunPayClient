@@ -18,3 +18,17 @@ Credentials and cookies are kept in the app's local WebView cookie store. They a
 
 ## Known limitations
 The current version is a first functional UI foundation. Orders and a fully native parsed chat list are not implemented yet. A debug APK is not a Play Store release build.
+
+
+## Current implementation (0.3.0)
+
+- Native dark dashboard with Home, Chats, Orders, and Profile sections.
+- Login inside the official FunPay website using WebView.
+- Optional manual `golden_key` connection through the Kotlin FunPayAPI client.
+- Native buyer chat list with last-message preview and unread marker.
+- Selecting a buyer opens the corresponding FunPay chat page for manual replies.
+- Orders section opens the official FunPay orders page.
+- Session key is held in memory by the API client; it is not written to the repository or app preferences.
+- No auto-replies, background message sending, or automatic order actions.
+
+The FunPay API is unofficial and may change. The app must be tested with a real account/device; a successful CI build does not prove that FunPay will accept every session key or that every chat URL remains unchanged.
