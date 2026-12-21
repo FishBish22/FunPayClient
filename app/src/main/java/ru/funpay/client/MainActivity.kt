@@ -52,6 +52,9 @@ class MainActivity : Activity() {
     private var apiAccount: Account? = null
     private var cachedChats: List<ChatShortcut>? = null
     private var chatsLoading = false
+    private var ordersLoading = false
+    private var chatQuery = ""
+    private var chatHistoryRequestId = 0
     private var connectingKey: String? = null
     private var lastAttemptedKey: String? = null
     private var apiErrorText: String? = null
@@ -231,6 +234,24 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(card("Сообщения", "Твои переписки с покупателями. Нажми на диалог, чтобы открыть чат."))
+        val search = EditText(this).apply {
+            hint = "Поиск по покупателям и сообщениям"
+            textSize = 14f
+            setTextColor(white)
+            setHintTextColor(muted)
+            setSingleLine(true)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(panel, 14)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    chatQuery = s?.toString().orEmpty()
+                    cachedChats?.let(::renderChats)
+                }
+                override fun afterTextChanged(s: android.text.Editable?) = Unit
+            })
+        }
+        column.addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
         column.addView(secondaryButton("Обновить список") { loadChatsFromApi() })
         chatListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(chatListContainer)
@@ -242,10 +263,14 @@ class MainActivity : Activity() {
     private fun renderChats(chats: List<ChatShortcut>) {
         val target = chatListContainer ?: return
         target.removeAllViews()
-        if (chats.isEmpty()) {
-            target.addView(card("Пока нет диалогов", "FunPay не вернул сохранённые чаты для этого аккаунта. Проверь список в браузере FunPay."))
+        val query = chatQuery.trim()
+        val visibleChats = if (query.isBlank()) chats else chats.filter {
+            it.name.orEmpty().contains(query, ignoreCase = true) || it.lastMessageText.contains(query, ignoreCase = true)
+        }
+        if (visibleChats.isEmpty()) {
+            target.addView(if (query.isBlank()) card("Пока нет диалогов", "FunPay не вернул сохранённые чаты для этого аккаунта.") else card("Ничего не найдено", "Попробуй изменить запрос поиска."))
         } else {
-            chats.forEach { chat ->
+            visibleChats.forEach { chat ->
                 target.addView(actionCard(
                     chat.name ?: "Покупатель",
                     chat.lastMessageText.ifBlank { "Нет текста последнего сообщения" },
@@ -253,7 +278,7 @@ class MainActivity : Activity() {
                 ) { openChat(chat.id, chat.name ?: "Покупатель") })
             }
         }
-        statusText.text = "API подключён • диалогов: ${chats.size}"
+        statusText.text = "API подключён • диалогов: ${chats.size}" + if (query.isBlank()) "" else " • найдено: ${visibleChats.size}"
     }
 
     private fun loadChatsFromApi() {
@@ -355,6 +380,7 @@ class MainActivity : Activity() {
     private fun loadChatHistory(chatId: Int, chatName: String) {
         val account = apiAccount ?: return
         val target = chatMessagesContainer ?: return
+        val requestId = ++chatHistoryRequestId
         target.removeAllViews()
         target.addView(card("Загрузка переписки…", "Получаем сообщения FunPay."))
         appScope.launch {
@@ -367,6 +393,7 @@ class MainActivity : Activity() {
                         fromId = 0
                     )
                 }
+                if (requestId != chatHistoryRequestId || chatMessagesContainer !== target) return@launch
                 target.removeAllViews()
                 if (messages.isEmpty()) {
                     target.addView(card("Пока нет сообщений", "В этой переписке пока нет сообщений."))
@@ -417,6 +444,7 @@ class MainActivity : Activity() {
                 }
                 statusText.text = "Переписка: $chatName • сообщений: ${messages.size}"
             } catch (error: Exception) {
+                if (requestId != chatHistoryRequestId || chatMessagesContainer !== target) return@launch
                 target.removeAllViews()
                 target.addView(card("Не удалось загрузить переписку", error.message ?: "Проверьте соединение и сессию FunPay."))
             }
@@ -434,6 +462,16 @@ class MainActivity : Activity() {
 
     private fun readGoldenKey(): String? =
         readCookie("golden_key")?.let(Uri::decode)?.takeIf { it.isNotBlank() }
+
+    private fun mergeCookies(browserCookies: String, requestCookies: String?): String {
+        // Preserve the full WebView session while allowing FunPayAPI-refreshed cookies to win.
+        val merged = linkedMapOf<String, String>()
+        (browserCookies + ";" + requestCookies.orEmpty()).split(";").forEach { item ->
+            val name = item.substringBefore("=").trim()
+            if (name.isNotEmpty() && "=" in item) merged[name] = item.substringAfter("=").trim()
+        }
+        return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
 
     private fun connectApi(key: String) {
         if (connectingKey == key) return
@@ -474,7 +512,7 @@ class MainActivity : Activity() {
                                     if (request.url.host == "funpay.com" || request.url.host.endsWith(".funpay.com")) {
                                         chain.proceed(
                                             request.newBuilder()
-                                                .header("Cookie", browserCookies)
+                                                .header("Cookie", mergeCookies(browserCookies, request.header("Cookie")))
                                                 .apply { userAgent?.let { header("User-Agent", it) } }
                                                 .build()
                                         )
@@ -556,7 +594,12 @@ class MainActivity : Activity() {
 
     private fun loadOrdersFromApi() {
         val account = apiAccount ?: return
+        if (ordersLoading) return
+        val target = ordersListContainer ?: return
+        ordersLoading = true
         statusText.text = "Загружаем заказы FunPay…"
+        target.removeAllViews()
+        target.addView(card("Загружаем заказы…", "Получаем актуальный список продаж."))
         appScope.launch {
             try {
                 val orders = withContext(Dispatchers.IO) {
@@ -566,12 +609,13 @@ class MainActivity : Activity() {
                         includeRefunded = true
                     ).second
                 }
-                ordersListContainer?.removeAllViews()
+                if (ordersListContainer !== target || apiAccount !== account) return@launch
+                target.removeAllViews()
                 if (orders.isEmpty()) {
-                    ordersListContainer?.addView(card("Продаж пока нет", "FunPay не вернул заказы для этого аккаунта."))
+                    target.addView(card("Продаж пока нет", "FunPay не вернул заказы для этого аккаунта."))
                 } else {
                     orders.forEach { order ->
-                        ordersListContainer?.addView(
+                        target.addView(
                             orderCard(
                                 "Заказ #${order.id}",
                                 order.description,
@@ -584,9 +628,13 @@ class MainActivity : Activity() {
                 }
                 statusText.text = "Заказы загружены • всего: ${orders.size}"
             } catch (error: Exception) {
-                statusText.text = "Не удалось обновить заказы"
-                ordersListContainer?.removeAllViews()
-                ordersListContainer?.addView(card("Ошибка загрузки заказов", error.message ?: "Проверьте соединение и сессию FunPay."))
+                if (ordersListContainer === target) {
+                    statusText.text = "Не удалось обновить заказы"
+                    target.removeAllViews()
+                    target.addView(card("Ошибка загрузки заказов", error.message ?: "Проверьте соединение и сессию FunPay."))
+                }
+            } finally {
+                ordersLoading = false
             }
         }
     }
@@ -636,7 +684,7 @@ class MainActivity : Activity() {
                 appScope.launch {
                     try {
                         val profile = withContext(Dispatchers.IO) { account.getUser(id) }
-                        if (apiAccount !== account) return@launch
+                        if (apiAccount !== account || currentTab != "Профиль" || settingsMode || authMode) return@launch
                         info.addView(TextView(this@MainActivity).apply {
                             text = (if (profile.online) "● В сети" else "○ Не в сети") + "  •  Объявлений: ${profile.lots.size}" + if (profile.banned) "  •  Ограничен" else ""
                             textSize = 11f
@@ -654,12 +702,15 @@ class MainActivity : Activity() {
                                         }
                                     }
                                 }.getOrNull()
-                                if (bitmap != null && apiAccount === account) avatar.setImageBitmap(bitmap)
+                                if (bitmap != null && apiAccount === account && currentTab == "Профиль" && !settingsMode && !authMode) avatar.setImageBitmap(bitmap)
+                                else bitmap?.recycle()
                             }
                         }
-                        content.addView(actionCard("Отзывы и профиль", "Открыть страницу продавца, отзывы и объявления", "Открыть") {
-                            openWeb("https://funpay.com/users/$id/")
-                        }, content.indexOfChild(profilePanel) + 1)
+                        if (currentTab == "Профиль" && !settingsMode && !authMode && profilePanel.parent === content) {
+                            content.addView(actionCard("Отзывы и профиль", "Открыть страницу продавца, отзывы и объявления", "Открыть") {
+                                openWeb("https://funpay.com/users/$id/")
+                            }, content.indexOfChild(profilePanel) + 1)
+                        }
                     } catch (_: Exception) {
                         info.addView(TextView(this@MainActivity).apply {
                             text = "Не удалось загрузить данные профиля"
