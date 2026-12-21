@@ -31,6 +31,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.pomidorka.funpay.Account
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
@@ -63,6 +66,9 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = 0
         CookieManager.getInstance().setAcceptCookie(true)
         buildShell()
 
@@ -390,14 +396,25 @@ class MainActivity : Activity() {
         apiErrorText = null
         statusText.text = "Проверяем авторизацию FunPay…"
         appScope.launch {
+            var pendingClient: HttpClient? = null
             try {
                 val account = withContext(Dispatchers.IO) {
+                    val client = HttpClient(OkHttp) {
+                        install(HttpTimeout) {
+                            connectTimeoutMillis = 20_000
+                            requestTimeoutMillis = 30_000
+                            socketTimeoutMillis = 30_000
+                        }
+                    }
+                    pendingClient = client
                     Account(
                         goldenKey = key,
                         userAgent = if (::webView.isInitialized) webView.settings.userAgentString else null,
-                        timeoutMillis = 25_000
+                        timeoutMillis = 30_000,
+                        client = client
                     ).get()
                 }
+                pendingClient = null
                 apiAccount = account
                 connectingKey = null
                 apiErrorText = null
@@ -405,6 +422,8 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "FunPay API подключён", Toast.LENGTH_SHORT).show()
                 showTab("Чаты")
             } catch (error: Exception) {
+                pendingClient?.close()
+                apiAccount?.close()
                 apiAccount = null
                 connectingKey = null
                 apiErrorText = error.message ?: error.javaClass.simpleName
@@ -665,6 +684,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Очистить") { _, _ ->
                 CookieManager.getInstance().removeAllCookies {
                     CookieManager.getInstance().flush()
+                    apiAccount?.close()
                     apiAccount = null
                     connectingKey = null
                     lastAttemptedKey = null
@@ -699,6 +719,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        apiAccount?.close()
+        apiAccount = null
         if (::webView.isInitialized) {
             (webView.parent as? ViewGroup)?.removeView(webView)
             webView.destroy()
