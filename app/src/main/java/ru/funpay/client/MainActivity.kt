@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var content: LinearLayout
     private lateinit var webView: WebView
+    private lateinit var authRoot: LinearLayout
+    private lateinit var authStatusText: TextView
     private lateinit var statusText: TextView
     private var currentTab = "Чаты"
     private val navViews = mutableMapOf<String, TextView>()
@@ -85,10 +87,10 @@ class MainActivity : Activity() {
                     super.onPageFinished(view, url)
                     val key = readGoldenKey()
                     if (!key.isNullOrBlank()) {
-                        statusText.text = "Сессия найдена • подключаем API"
+                        authStatusText.text = "Сессия найдена • подключаем API"
                         if (apiAccount == null && connectingKey != key && lastAttemptedKey != key) connectApi(key)
                     } else {
-                        statusText.text = "Войдите в аккаунт FunPay"
+                        authStatusText.text = "Войдите в аккаунт FunPay"
                     }
                 }
 
@@ -433,10 +435,7 @@ class MainActivity : Activity() {
                 connectingKey = null
                 apiErrorText = error.message ?: error.javaClass.simpleName
                 statusText.text = "Ошибка API • проверьте подключение"
-                if (authMode) {
-                    setContentView(root)
-                    showTab("Профиль")
-                }
+                if (authMode) closeAuth()
                 Toast.makeText(this@MainActivity, "FunPay API: ${apiErrorText?.take(180)}", Toast.LENGTH_LONG).show()
             }
         }
@@ -503,7 +502,7 @@ class MainActivity : Activity() {
             apiAccount?.let { "Подключено к API • ID ${it.id ?: "—"}" }
                 ?: (apiErrorText?.let { "Не удалось подключиться: $it" } ?: "Войдите на FunPay. После входа приложение подключит API автоматически.")
         ))
-        content.addView(actionCard("Войти через FunPay", "Авторизация на весь экран", "Войти") { openWeb(pageUrl) })
+        content.addView(actionCard("Добавить аккаунт", "Войти через FunPay или сменить текущий аккаунт", "Добавить") { openWeb(pageUrl) })
         content.addView(actionCard("Подключить API", "Вставить golden_key вручную", "Ключ") { showKeyDialog() })
         if (apiAccount == null && readGoldenKey() != null) {
             content.addView(actionCard("Повторить подключение", "Проверить сохранённую сессию ещё раз", "Повторить") {
@@ -525,8 +524,57 @@ class MainActivity : Activity() {
         chatListContainer = null
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.setBackgroundColor(Color.WHITE)
-        setContentView(webView)
+
+        authRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            fitsSystemWindows = true
+        }
+
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = rounded(panel, 0)
+        }
+        toolbar.addView(secondaryButton("‹") { closeAuth() }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        toolbar.addView(TextView(this).apply {
+            text = "Добавление аккаунта"
+            textSize = 17f
+            setTextColor(white)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        toolbar.addView(secondaryButton("Закрыть") { closeAuth() })
+        authRoot.addView(toolbar)
+
+        authStatusText = TextView(this).apply {
+            text = "Войдите в свой аккаунт на официальном сайте FunPay"
+            textSize = 12f
+            setTextColor(muted)
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+        }
+        authRoot.addView(authStatusText)
+
+        val webFrame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(1), dp(1), dp(1), dp(1))
+            background = rounded(Color.WHITE, 16)
+            clipToOutline = true
+        }
+        webFrame.addView(webView, LinearLayout.LayoutParams(-1, -1))
+        authRoot.addView(webFrame, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            setMargins(dp(10), dp(2), dp(10), dp(10))
+        })
+        setContentView(authRoot)
         webView.loadUrl(url)
+    }
+
+    private fun closeAuth() {
+        authMode = false
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        setContentView(root)
+        showTab("Профиль")
     }
 
     private fun section(title: String): View {
@@ -714,7 +762,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (authMode) {
             if (::webView.isInitialized && webView.canGoBack()) webView.goBack()
-            else showTab("Профиль")
+            else closeAuth()
         } else if (currentTab != "Чаты") showTab("Чаты")
         else super.onBackPressed()
     }
