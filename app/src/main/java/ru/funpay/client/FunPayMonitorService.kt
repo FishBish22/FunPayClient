@@ -177,6 +177,11 @@ class FunPayMonitorService : Service() {
         }
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15+ limits background dataSync foreground-service runtime.
+        stopSelf()
+    }
+
     override fun onDestroy() {
         runner?.close()
         account?.close()
