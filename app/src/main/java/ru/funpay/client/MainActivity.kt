@@ -680,30 +680,20 @@ class MainActivity : Activity() {
                     // header on every FunPay request, not just two guessed cookie names.
                     account.get(updatePhpSession = false)
 
-                    // Do not call the account "connected" until the runner endpoint works.
-                    val chats = try {
-                        account.requestChats()
-                    } catch (first: Exception) {
-                        val message = first.message.orEmpty().lowercase()
-                        val staleSession = "cookie" in message || ("http 400" in message && "/runner/" in message)
-                        if (!staleSession) throw first
-
-                        // Refresh the account page once, then retry with the same live WebView cookies.
-                        account.get(updatePhpSession = true)
-                        account.requestChats()
-                    }
-                    account to chats
+                    // Authenticate against the account page only. Chat runner is a separate
+                    // endpoint and must never prevent orders/profile/lots from becoming available.
+                    account
                 }
 
                 pendingClient = null
                 apiAccount?.close()
-                apiAccount = result.first
-                cachedChats = result.second
+                apiAccount = result
+                cachedChats = null
                 connectingKey = null
                 apiErrorText = null
-                statusText.text = "Подключено • ${result.first.username ?: "FunPay"}"
+                statusText.text = "Аккаунт подтверждён • ${result.username ?: "FunPay"}"
                 startBackgroundMonitor()
-                Toast.makeText(this@MainActivity, "FunPay подключён • фоновый мониторинг включён", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Аккаунт FunPay подключён", Toast.LENGTH_SHORT).show()
                 showTab("Чаты")
             } catch (error: Exception) {
                 pendingClient?.close()
