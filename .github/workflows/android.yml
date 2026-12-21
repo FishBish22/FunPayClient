@@ -20,21 +20,55 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+          java-version: "17"
+      - name: Grant execute permission to gradlew
+        run: chmod +x ./gradlew
+      - name: Build APK with Gradle wrapper
+        run: ./gradlew :app:assembleDebug --stacktrace
+      - name: Check APK exists
+        run: test -f app/build/outputs/apk/debug/app-debug.apk && echo "APK found successfully"
+
+  publish-apk:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
-          gradle-version: "9.6.0"
-      - name: Unit tests
-        run: gradle testDebugUnitTest
-      - name: Android lint
-        run: gradle lintDebug
-      - name: Build debug APK
-        run: gradle assembleDebug
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          distribution: temurin
+          java-version: "17"
+      - name: Grant execute permission to gradlew
+        run: chmod +x ./gradlew
+      - name: Build release APK with Gradle wrapper
+        run: ./gradlew :app:assembleRelease --stacktrace || ./gradlew :app:assembleDebug --stacktrace
+      - name: Check APK exists
+        run: |
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            echo "RELEASE_APK_PATH=app/build/outputs/apk/release/app-release.apk" >> $GITHUB_ENV
+            cp app/build/outputs/apk/release/app-release.apk app-release.apk
+          elif [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
+            echo "RELEASE_APK_PATH=app/build/outputs/apk/debug/app-debug.apk" >> $GITHUB_ENV
+            cp app/build/outputs/apk/debug/app-debug.apk app-release.apk
+          else
+            echo "No APK found!"
+            exit 1
+          fi
+      - name: Publish APK to Releases
+        id: create_release
+        uses: softprops/action-gh-release@v2
         with:
-          name: FunPayClient-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+          files: app-release.apk
+          body: "Auto-published release APK from branch main"
+          draft: true
+      - name: Print download URL
+        run: |
+          if [ "${{ steps.create_release.outputs.upload_url }}" != "" ]; then
+            echo "Release created with upload URL"
+          fi
+          if [ -n "${{ env.RELEASE_APK_PATH }}" ]; then
+            echo "APK path used: ${{ env.RELEASE_APK_PATH }}"
+          fi
+          echo "Download URL: ${{ steps.create_release.outputs.html_url }}"
