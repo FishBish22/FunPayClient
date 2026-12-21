@@ -333,7 +333,7 @@ class MainActivity : Activity() {
                     target.addView(card("Пока нет сообщений", "В этой переписке пока нет сообщений."))
                 } else {
                     messages.forEach { message ->
-                        val own = message.authorId == account.id
+                        val own = message.byBot || message.authorId == account.id
                         val bubble = TextView(this@MainActivity).apply {
                             text = "${message.authorName ?: if (own) "Вы" else chatName}\n${message.text.orEmpty()}"
                             textSize = 14f
