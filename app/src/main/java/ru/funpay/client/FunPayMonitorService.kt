@@ -1,0 +1,194 @@
+package ru.funpay.client
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import ru.pomidorka.funpay.Account
+import ru.pomidorka.funpay.NewMessageEvent
+import ru.pomidorka.funpay.NewOrderEvent
+import ru.pomidorka.funpay.OrderStatusChangedEvent
+import ru.pomidorka.funpay.Runner
+import okhttp3.Interceptor
+
+class FunPayMonitorService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var account: Account? = null
+    private var runner: Runner? = null
+    private var client: HttpClient? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        startForeground(NOTIFICATION_ID, notification("Ожидание подключения к FunPay"))
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val prefs = getSharedPreferences("funpay_session", MODE_PRIVATE)
+        val key = prefs.getString("golden_key", null)
+        val cookies = prefs.getString("cookie_header", null)
+        val userAgent = prefs.getString("user_agent", null)
+        if (key.isNullOrBlank() || cookies.isNullOrBlank()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (runner != null) return START_STICKY
+
+        scope.launch {
+            try {
+                val http = HttpClient(OkHttp) {
+                    engine {
+                        config {
+                            addInterceptor(Interceptor { chain ->
+                                val request = chain.request()
+                                if (request.url.host == "funpay.com" || request.url.host.endsWith(".funpay.com")) {
+                                    val merged = linkedMapOf<String, String>()
+                                    (cookies + ";" + request.header("Cookie").orEmpty()).split(";").forEach { item ->
+                                        val name = item.substringBefore("=").trim()
+                                        if (name.isNotBlank() && "=" in item) merged[name] = item.substringAfter("=").trim()
+                                    }
+                                    chain.proceed(request.newBuilder()
+                                        .header("Cookie", merged.entries.joinToString("; ") { "${it.key}=${it.value}" })
+                                        .apply { userAgent?.let { header("User-Agent", it) } }
+                                        .build())
+                                } else chain.proceed(request)
+                            })
+                        }
+                    }
+                }
+                client = http
+                val acc = Account(goldenKey = key, userAgent = userAgent, timeoutMillis = 30_000, client = http)
+                acc.get(updatePhpSession = true)
+                account = acc
+                val monitor = Runner(acc, loadMessages = true, loadOrders = true)
+                runner = monitor
+                updateNotification("Мониторинг сообщений и заказов активен")
+                for (event in monitor.listen(requestsDelay = 15, ignoreExceptions = true)) {
+                    when (event) {
+                        is NewMessageEvent -> {
+                            val msg = event.message
+                            if (msg.authorId != acc.id) notifyEvent(
+                                "Новое сообщение: ${msg.authorName ?: "Покупатель"}",
+                                msg.text.ifBlank { "Получено новое сообщение" },
+                                "message-${msg.chatId}"
+                            )
+                        }
+                        is NewOrderEvent -> notifyEvent(
+                            "Новый заказ #${event.order.id}",
+                            "${event.order.buyerUsername}: ${event.order.description}",
+                            "order-${event.order.id}"
+                        )
+                        is OrderStatusChangedEvent -> notifyEvent(
+                            "Изменился заказ #${event.order.id}",
+                            "Новый статус: ${event.order.status}",
+                            "status-${event.order.id}"
+                        )
+                        else -> Unit
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                updateNotification("Ошибка фонового подключения: ${error.message?.take(70) ?: "повторите вход"}")
+                stopSelf()
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL_ID, "FunPay мониторинг", NotificationManager.IMPORTANCE_DEFAULT)
+            channel.description = "Новые сообщения и изменения заказов"
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun notification(text: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle("FunPay Client")
+                .setContentText(text)
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle("FunPay Client")
+                .setContentText(text)
+                .setContentIntent(open)
+                .setOngoing(true)
+                .build()
+        }
+    }
+
+    private fun updateNotification(text: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text))
+    }
+
+    private fun notifyEvent(title: String, text: String, tag: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(tag, tag.hashCode(), notificationEvent(title, text))
+    }
+
+    private fun notificationEvent(title: String, text: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 1, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(text.take(180))
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(text.take(180))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+        }
+    }
+
+    override fun onDestroy() {
+        runner?.close()
+        account?.close()
+        client?.close()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val CHANNEL_ID = "funpay_background_monitor"
+        private const val NOTIFICATION_ID = 7102
+    }
+}
