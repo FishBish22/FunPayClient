@@ -34,9 +34,14 @@ class FunPayApiService(private val account: Account) : AutoCloseable {
             }
         }
 
-    suspend fun <T> execute(block: (Account) -> T): T =
+    suspend fun <T> execute(block: suspend (Account) -> T): T =
         withContext(Dispatchers.IO) {
-            requestMutex.withLock { block(account) }
+            requestMutex.lock()
+            try {
+                block(account)
+            } finally {
+                requestMutex.unlock()
+            }
         }
 
     fun invalidateChats() {
