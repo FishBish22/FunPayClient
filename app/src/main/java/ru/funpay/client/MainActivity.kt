@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var chatListContainer: LinearLayout? = null
     private var ordersListContainer: LinearLayout? = null
+    private var lotsListContainer: LinearLayout? = null
     private var chatMessagesContainer: LinearLayout? = null
     private var activeChatId: Int? = null
     private var activeChatName: String = "Покупатель"
@@ -814,8 +815,9 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(card("Мои лоты", "Твои опубликованные предложения. Открой лот, чтобы перейти к редактированию."))
-        column.addView(secondaryButton("Обновить лоты") { loadLotsFromApi() })
+        column.addView(secondaryButton("Обновить лоты") { lotsListContainer?.let { loadLotsFromApi(it) } })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lotsListContainer = list
         column.addView(list)
         scroll.addView(column)
         content.addView(scroll)
@@ -838,8 +840,8 @@ class MainActivity : Activity() {
                         list.addView(actionCard(
                             lot.description?.takeIf { it.isNotBlank() } ?: "Лот #" + lot.id,
                             lot.subcategory.fullname + " • " + lot.price + " ₽" + (lot.server?.let { " • " + it } ?: ""),
-                            "Открыть"
-                        ) { openWeb(lot.publicLink) })
+                            "Изменить"
+                        ) { editLot(lot.id, lot.description.orEmpty(), lot.price) })
                     }
                 }
                 statusText.text = "Лоты загружены • всего: " + lots.size
@@ -849,6 +851,38 @@ class MainActivity : Activity() {
                     list.addView(card("Не удалось загрузить лоты", error.message ?: "Проверь сессию FunPay."))
                 }
             }
+        }
+    }
+    private fun editLot(lotId: String, currentTitle: String, currentPrice: Double) {
+        val account = apiAccount ?: return
+        appScope.launch {
+            try {
+                val fields = withContext(Dispatchers.IO) { account.getLotFields(lotId.toInt()) }
+                val form = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(4)) }
+                fun input(label: String, value: String, type: Int = android.text.InputType.TYPE_CLASS_TEXT): EditText {
+                    form.addView(TextView(this@MainActivity).apply { text = label; textSize = 12f; setTextColor(muted); setPadding(0, dp(7), 0, dp(3)) })
+                    val edit = EditText(this@MainActivity).apply { setText(value); inputType = type; setTextColor(white); setHintTextColor(muted); background = rounded(panel, 10); setPadding(dp(10), dp(8), dp(10), dp(8)) }
+                    form.addView(edit, LinearLayout.LayoutParams(-1, -2)); return edit
+                }
+                val title = input("Название", fields.titleRu ?: currentTitle)
+                val description = input("Описание", fields.descriptionRu.orEmpty(), android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+                val price = input("Цена", fields.price?.toString() ?: currentPrice.toString(), android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)
+                val amount = input("Количество", fields.amount?.toString().orEmpty(), android.text.InputType.TYPE_CLASS_NUMBER)
+                val active = android.widget.CheckBox(this@MainActivity).apply { text = "Лот активен"; setTextColor(white); isChecked = fields.active }
+                form.addView(active)
+                AlertDialog.Builder(this@MainActivity).setTitle("Редактор лота #" + lotId).setView(ScrollView(this@MainActivity).apply { addView(form) })
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Сохранить") { _, _ ->
+                        val newPrice = price.text.toString().replace(",", ".").toDoubleOrNull()
+                        val newAmount = amount.text.toString().toIntOrNull()
+                        if (newPrice == null || newPrice < 0 || newAmount == null || newAmount < 0) { Toast.makeText(this@MainActivity, "Проверь цену и количество", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                        fields.titleRu = title.text.toString(); fields.descriptionRu = description.text.toString(); fields.price = newPrice; fields.amount = newAmount; fields.active = active.isChecked
+                        appScope.launch {
+                            try { withContext(Dispatchers.IO) { account.saveLot(fields) }; Toast.makeText(this@MainActivity, "Лот сохранён", Toast.LENGTH_SHORT).show(); lotsListContainer?.let { loadLotsFromApi(it) } }
+                            catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Ошибка сохранения", Toast.LENGTH_LONG).show() }
+                        }
+                    }.show()
+            } catch (error: Exception) { Toast.makeText(this@MainActivity, error.message ?: "Не удалось открыть редактор", Toast.LENGTH_LONG).show() }
         }
     }
     private fun startBackgroundMonitor() {
