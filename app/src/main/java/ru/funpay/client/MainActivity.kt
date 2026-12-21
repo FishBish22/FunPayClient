@@ -753,12 +753,34 @@ class MainActivity : Activity() {
         target.addView(card("Загружаем заказы…", "Получаем актуальный список продаж."))
         appScope.launch {
             try {
-                val orders = withContext(Dispatchers.IO) { account.getSells(includePaid = true, includeClosed = true, includeRefunded = true).second }
+                // FunPay returns a continuation cursor for each page. Fetch a bounded
+                // number of pages and stop if the site repeats a cursor (markup/API drift).
+                val orders = (apiService ?: throw IllegalStateException("API-сервис не подключён")).execute { api ->
+                    val collected = linkedMapOf<String, ru.pomidorka.funpay.OrderShortcut>()
+                    val seenCursors = mutableSetOf<String>()
+                    var cursor: String? = null
+                    var pageCount = 0
+                    do {
+                        val page = api.getSells(
+                            startFrom = cursor,
+                            includePaid = true,
+                            includeClosed = true,
+                            includeRefunded = true
+                        )
+                        page.second.forEach { collected[it.id] = it }
+                        val next = page.first
+                        pageCount++
+                        if (next.isNullOrBlank() || next == cursor || !seenCursors.add(next)) break
+                        cursor = next
+                    } while (pageCount < 25)
+                    collected.values.toList()
+                }
                 if (ordersListContainer !== target || apiAccount !== account) return@launch
                 target.removeAllViews()
                 if (orders.isEmpty()) {
                     target.addView(card("Продаж пока нет", "FunPay не вернул заказы для этого аккаунта."))
                 } else {
+                    target.addView(card("Загружено заказов", "${orders.size} • максимум 25 страниц за обновление"))
                     val paidOrders = orders.filter { it.status == ru.pomidorka.funpay.OrderStatus.PAID }
                     val closedCount = orders.count { it.status == ru.pomidorka.funpay.OrderStatus.CLOSED }
                     val refundCount = orders.count { it.status == ru.pomidorka.funpay.OrderStatus.REFUNDED }
