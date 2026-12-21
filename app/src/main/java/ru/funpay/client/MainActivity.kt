@@ -892,6 +892,21 @@ class MainActivity : Activity() {
                         String.format(java.util.Locale.US, "%.2f %s", entry.value.sumOf { it.price }, symbol)
                     }.ifBlank { "—" }
                     target.addView(card("Сводка продаж", "Оплачено: ${paidOrders.size}  •  Закрыто: $closedCount  •  Возвраты: $refundCount\nСумма оплаченных: $totals"))
+                    target.addView(secondaryButton("Скопировать отчёт по заказам") {
+                        val report = buildString {
+                            appendLine("Отчёт FunPay")
+                            appendLine("Всего заказов: ${orders.size}")
+                            appendLine("Оплачено: ${paidOrders.size}; закрыто: $closedCount; возвраты: $refundCount")
+                            appendLine("Сумма оплаченных: $totals")
+                            appendLine()
+                            orders.forEach { order ->
+                                appendLine("#${order.id} | ${order.status} | ${order.buyerUsername} | ${order.description} | ${order.price} ${order.currency}")
+                            }
+                        }
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Отчёт FunPay", report))
+                        Toast.makeText(this@MainActivity, "Отчёт скопирован: ${orders.size} заказов", Toast.LENGTH_SHORT).show()
+                    })
                     val search = EditText(this@MainActivity).apply {
                         hint = "Поиск по номеру, товару или покупателю"
                         textSize = 13f
