@@ -6,9 +6,7 @@ import android.app.AlertDialog
 import android.graphics.Color
 import android.text.Html
 import android.graphics.Typeface
-import android.graphics.BitmapFactory
 import android.widget.ImageView
-import java.net.URL
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -42,6 +40,13 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import okhttp3.Interceptor
+import coil.load
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
@@ -581,25 +586,22 @@ class MainActivity : Activity() {
         val account = apiAccount ?: return
         if (!avatarRequests.add(userId)) return
         appScope.launch {
-            val photo = avatarCache[userId] ?: runCatching {
-                withContext(Dispatchers.IO) { account.getUser(userId).profilePhoto }
-            }.getOrNull()?.takeIf { it.isNotBlank() }?.also { avatarCache[userId] = it }
-            if (photo.isNullOrBlank()) {
-                avatarRequests.remove(userId)
-                return@launch
-            }
-            val bitmap = runCatching {
-                withContext(Dispatchers.IO) {
-                    (URL(photo).openConnection() as java.net.HttpURLConnection).run {
-                        connectTimeout = 7000
-                        readTimeout = 7000
-                        inputStream.use { BitmapFactory.decodeStream(it) }
+            try {
+                val photo = avatarCache[userId] ?: runCatching {
+                    withContext(Dispatchers.IO) { account.getUser(userId).profilePhoto }
+                }.getOrNull()?.takeIf { it.isNotBlank() }?.also { avatarCache[userId] = it }
+                if (!photo.isNullOrBlank() && image.isAttachedToWindow && apiAccount === account) {
+                    image.load(photo) {
+                        crossfade(true)
+                        placeholder(android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                            setColor(Color.rgb(54, 65, 87))
+                        })
                     }
                 }
-            }.getOrNull()
-            if (bitmap != null && image.isAttachedToWindow && apiAccount === account) image.setImageBitmap(bitmap)
-            else bitmap?.recycle()
-            avatarRequests.remove(userId)
+            } finally {
+                avatarRequests.remove(userId)
+            }
         }
     }
 
@@ -934,6 +936,20 @@ class MainActivity : Activity() {
         }
     }
     private fun startBackgroundMonitor() {
+        // Keep the live foreground listener and add a persistent WorkManager fallback.
+        // Android may stop long-running dataSync services, so periodic sync catches up later.
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<FunPaySyncWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            "funpay_background_sync",
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
+        )
         val intent = Intent(this, FunPayMonitorService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
     }
@@ -991,18 +1007,8 @@ class MainActivity : Activity() {
                             setPadding(0, dp(5), 0, 0)
                         })
                         profile.profilePhoto?.takeIf { it.isNotBlank() }?.let { photo ->
-                            appScope.launch {
-                                val bitmap = runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        (URL(photo).openConnection() as java.net.HttpURLConnection).run {
-                                            connectTimeout = 8000
-                                            readTimeout = 8000
-                                            inputStream.use { BitmapFactory.decodeStream(it) }
-                                        }
-                                    }
-                                }.getOrNull()
-                                if (bitmap != null && apiAccount === account && currentTab == "Профиль" && !settingsMode && !authMode) avatar.setImageBitmap(bitmap)
-                                else bitmap?.recycle()
+                            if (apiAccount === account && currentTab == "Профиль" && !settingsMode && !authMode) {
+                                avatar.load(photo) { crossfade(true) }
                             }
                         }
                         if (currentTab == "Профиль" && !settingsMode && !authMode && profilePanel.parent === content) {
