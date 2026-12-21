@@ -13,8 +13,8 @@ android {
         applicationId = "ru.funpay.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.4.2"
+        versionCode = 19
+        versionName = "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -36,5 +36,7 @@ dependencies {
     implementation("io.github.p0mid00r:funpayapi:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("io.ktor:ktor-client-okhttp:3.5.2")
+    implementation("io.coil-kt:coil:2.7.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
     testImplementation("junit:junit:4.13.2")
 }
