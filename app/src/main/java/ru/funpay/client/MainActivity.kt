@@ -123,8 +123,11 @@ class MainActivity : Activity() {
                 text = label
                 gravity = Gravity.CENTER
                 textSize = 11f
+                setTypeface(null, Typeface.BOLD)
                 setTextColor(white)
                 setPadding(dp(5), dp(13), dp(5), dp(13))
+                background = rounded(if (label == currentTab) accent else Color.TRANSPARENT, 12)
+                contentDescription = "Раздел: $label"
                 setOnClickListener { showTab(label) }
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
@@ -167,11 +170,13 @@ class MainActivity : Activity() {
         column.addView(secondaryButton("Обновить страницу") { if (::webView.isInitialized) webView.reload() })
         content.addView(column)
         attachWebViewIfNeeded()
+        if (webView.url.isNullOrBlank() || webView.url == pageUrl) webView.loadUrl(chatsUrl)
     }
 
     private fun showOrders() {
-        content.addView(card("Заказы", "Раздел заказов пока находится в разработке. Следующий этап — список активных заказов и их статусы."))
-        content.addView(secondaryButton("Открыть FunPay") { openWeb(pageUrl) })
+        content.addView(card("Заказы", "Список заказов загружается с официального FunPay. Просмотр и дальнейшие действия остаются ручными."))
+        attachWebViewIfNeeded()
+        if (webView.url != "https://funpay.com/orders/") webView.loadUrl("https://funpay.com/orders/")
     }
 
     private fun showProfile() {
