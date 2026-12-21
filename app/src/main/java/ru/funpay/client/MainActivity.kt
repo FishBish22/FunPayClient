@@ -752,9 +752,45 @@ class MainActivity : Activity() {
                             }
                         }
                         if (currentTab == "Профиль" && !settingsMode && !authMode && profilePanel.parent === content) {
-                            content.addView(actionCard("Отзывы и профиль", "Открыть страницу продавца, отзывы и объявления", "Открыть") {
-                                openWeb("https://funpay.com/users/$id/")
-                            }, content.indexOfChild(profilePanel) + 1)
+                            info.addView(TextView(this@MainActivity).apply {
+                                text = "Продаж: ${account.activeSales}  •  Покупок: ${account.activePurchases}"
+                                textSize = 11f
+                                setTextColor(muted)
+                                setPadding(0, dp(5), 0, 0)
+                            })
+                            val reviewsPanel = LinearLayout(this@MainActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                addView(section("Последние отзывы"))
+                                addView(card("Загружаем отзывы…", "Получаем отзывы из последних заказов."))
+                            }
+                            content.addView(reviewsPanel, content.indexOfChild(profilePanel) + 1)
+                            appScope.launch {
+                                val reviews = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        account.getSells(includePaid = true, includeClosed = true, includeRefunded = true)
+                                            .second.take(8).mapNotNull { sale ->
+                                                runCatching { account.getOrder(sale.id).review }.getOrNull()
+                                            }.filterNotNull().take(5)
+                                    }.getOrDefault(emptyList())
+                                }
+                                if (apiAccount !== account || currentTab != "Профиль" || reviewsPanel.parent !== content) return@launch
+                                reviewsPanel.removeAllViews()
+                                reviewsPanel.addView(section("Последние отзывы"))
+                                if (reviews.isEmpty()) {
+                                    reviewsPanel.addView(card("Отзывы не найдены", "В последних заказах нет доступных отзывов."))
+                                } else {
+                                    reviews.forEach { review ->
+                                        val body = listOfNotNull(
+                                            review.text?.takeIf { it.isNotBlank() },
+                                            review.reply?.takeIf { it.isNotBlank() }?.let { "Ответ продавца: $it" }
+                                        ).joinToString("\\n\\n").ifBlank { "Текст отзыва отсутствует" }
+                                        reviewsPanel.addView(card(
+                                            "${"★".repeat((review.stars ?: 0).coerceIn(0, 5))}  ${review.authorUsername.ifBlank { "Покупатель" }}",
+                                            body
+                                        ))
+                                    }
+                                }
+                            }
                         }
                     } catch (_: Exception) {
                         info.addView(TextView(this@MainActivity).apply {
