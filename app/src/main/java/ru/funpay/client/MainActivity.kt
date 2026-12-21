@@ -981,6 +981,26 @@ class MainActivity : Activity() {
                         clipboard.setPrimaryClip(ClipData.newPlainText("Отчёт FunPay", report))
                         Toast.makeText(this@MainActivity, "Отчёт скопирован: ${orders.size} заказов", Toast.LENGTH_SHORT).show()
                     })
+                    target.addView(secondaryButton("Экспортировать заказы в CSV") {
+                        fun csv(value: String): String = "\"" + value.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ") + "\""
+                        val csvText = buildString {
+                            appendLine("Номер;Статус;Покупатель;Товар;Сумма;Валюта")
+                            orders.forEach { order ->
+                                val state = when (order.status) {
+                                    ru.pomidorka.funpay.OrderStatus.PAID -> "Оплачен"
+                                    ru.pomidorka.funpay.OrderStatus.CLOSED -> "Закрыт"
+                                    ru.pomidorka.funpay.OrderStatus.REFUNDED -> "Возврат"
+                                }
+                                appendLine(listOf(order.id, state, order.buyerUsername, order.description, order.price.toString(), order.currency.toString()).joinToString(";") { csv(it) })
+                            }
+                        }
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/csv"
+                            putExtra(Intent.EXTRA_SUBJECT, "Заказы FunPay")
+                            putExtra(Intent.EXTRA_TEXT, csvText)
+                        }
+                        startActivity(Intent.createChooser(share, "Экспорт заказов"))
+                    })
                     val search = EditText(this@MainActivity).apply {
                         hint = "Поиск по номеру, товару или покупателю"
                         textSize = 13f
