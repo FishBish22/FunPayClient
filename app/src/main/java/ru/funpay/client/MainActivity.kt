@@ -395,6 +395,11 @@ class MainActivity : Activity() {
         lastAttemptedKey = key
         apiErrorText = null
         statusText.text = "Проверяем авторизацию FunPay…"
+
+        // WebView settings are Android UI APIs: read them on the main thread,
+        // before switching to Dispatchers.IO for the network request.
+        val userAgent = if (::webView.isInitialized) webView.settings.userAgentString else null
+
         appScope.launch {
             var pendingClient: HttpClient? = null
             try {
@@ -409,7 +414,7 @@ class MainActivity : Activity() {
                     pendingClient = client
                     Account(
                         goldenKey = key,
-                        userAgent = if (::webView.isInitialized) webView.settings.userAgentString else null,
+                        userAgent = userAgent,
                         timeoutMillis = 30_000,
                         client = client
                     ).get()
@@ -508,7 +513,7 @@ class MainActivity : Activity() {
         }
         content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  0.6.0"
+            text = "FUNPAY CLIENT  •  0.7.0"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -552,12 +557,13 @@ class MainActivity : Activity() {
         box.addView(TextView(this).apply { text = amount; textSize = 19f; setTextColor(white); setTypeface(null, Typeface.BOLD); setPadding(0, dp(10), 0, dp(10)) })
         box.addView(secondaryButton("Скопировать данные") {
             val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Заказ FunPay", "$number\\n$description\\nПокупатель: $buyer\\nСумма: $amount\\nСтатус: $state"))
+            clipboard.setPrimaryClip(ClipData.newPlainText("Заказ FunPay", "$number\n$description\nПокупатель: $buyer\nСумма: $amount\nСтатус: $state"))
             Toast.makeText(this, "Данные заказа скопированы", Toast.LENGTH_SHORT).show()
         })
         box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
         return box
     }
+
     private fun card(title: String, description: String): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
