@@ -16,46 +16,60 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
+
       - name: Grant execute permission to gradlew
         run: chmod +x ./gradlew
-      - name: Build APK with Gradle wrapper
-        run: ./gradlew :app:assembleDebug --stacktrace
-      - name: Check APK exists
-        run: test -f app/build/outputs/apk/debug/app-debug.apk && echo "APK found successfully"
 
-  publish-apk:
+      - name: Build APK with Gradle wrapper
+        run: ./gradlew assembleRelease assembleDebug --stacktrace
+
+      - name: Upload release APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: warn
+
+      - name: Upload debug APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
+
+  publish-release:
     needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: "17"
-      - name: Grant execute permission to gradlew
-        run: chmod +x ./gradlew
-      - name: Build release APK with Gradle wrapper
-        run: ./gradlew :app:assembleRelease --stacktrace || ./gradlew :app:assembleDebug --stacktrace
-      - name: Check APK exists
+          name: app-release-apk
+          path: artifacts/release
+
+      - name: Find release APK
+        id: find_apk
+        shell: bash
         run: |
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            echo "RELEASE_APK_PATH=app/build/outputs/apk/release/app-release.apk" >> $GITHUB_ENV
-            cp app/build/outputs/apk/release/app-release.apk app-release.apk
-          elif [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
-            echo "RELEASE_APK_PATH=app/build/outputs/apk/debug/app-debug.apk" >> $GITHUB_ENV
-            cp app/build/outputs/apk/debug/app-debug.apk app-release.apk
-          else
-            echo "No APK found!"
+          apk=$(find artifacts/release -name "*.apk" -type f | sort | tail -n 1)
+          echo "RELEASE_APK_PATH=$apk" >> $GITHUB_ENV
+          cp "$apk" app-release.apk
+          if [ ! -f app-release.apk ]; then
+            echo "No release APK found!"
             exit 1
           fi
+
       - name: Publish APK to Releases
         id: create_release
         uses: softprops/action-gh-release@v2
@@ -63,12 +77,11 @@ jobs:
           files: app-release.apk
           body: "Auto-published release APK from branch main"
           draft: true
+
       - name: Print download URL
         run: |
-          if [ "${{ steps.create_release.outputs.upload_url }}" != "" ]; then
-            echo "Release created with upload URL"
+          url="${{ steps.create_release.outputs.upload_url }}"
+          if [ -n "$url" ]; then
+            echo "Artifact upload URL: $url"
           fi
-          if [ -n "${{ env.RELEASE_APK_PATH }}" ]; then
-            echo "APK path used: ${{ env.RELEASE_APK_PATH }}"
-          fi
-          echo "Download URL: ${{ steps.create_release.outputs.html_url }}"
+          echo "Release created. Check repository Releases for the APK."
