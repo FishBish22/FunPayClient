@@ -178,7 +178,7 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(7), dp(10), dp(7))
             setBackgroundColor(panel)
         }
-        val navItems = listOf("Чаты" to "▣", "Заказы" to "▤", "Профиль" to "♙")
+        val navItems = listOf("Чаты" to "▣", "Заказы" to "▤", "Лоты" to "◇", "Профиль" to "♙")
         navItems.forEach { (label, glyph) ->
             val item = TextView(this).apply {
                 text = "$glyph\n$label"
@@ -215,6 +215,7 @@ class MainActivity : Activity() {
         when (tab) {
             "Чаты" -> showChats()
             "Заказы" -> showOrders()
+            "Лоты" -> showLots()
             else -> showProfile()
         }
     }
@@ -783,6 +784,52 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showLots() {
+        if (apiAccount == null) {
+            content.addView(card("Нет подключения", "Войди в FunPay, чтобы управлять своими лотами."))
+            content.addView(primaryButton("Перейти в профиль") { showTab("Профиль") })
+            return
+        }
+        val scroll = ScrollView(this)
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(card("Мои лоты", "Твои опубликованные предложения. Открой лот, чтобы перейти к редактированию."))
+        column.addView(secondaryButton("Обновить лоты") { loadLotsFromApi() })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(list)
+        scroll.addView(column)
+        content.addView(scroll)
+        loadLotsFromApi(list)
+    }
+
+    private fun loadLotsFromApi(list: LinearLayout) {
+        val account = apiAccount ?: return
+        list.removeAllViews()
+        list.addView(card("Загружаем лоты…", "Получаем предложения твоего профиля."))
+        appScope.launch {
+            try {
+                val lots = withContext(Dispatchers.IO) { account.getUser(account.id).lots.toList() }
+                if (apiAccount !== account || !list.isAttachedToWindow) return@launch
+                list.removeAllViews()
+                if (lots.isEmpty()) {
+                    list.addView(card("Лоты не найдены", "В профиле нет доступных опубликованных предложений."))
+                } else {
+                    lots.forEach { lot ->
+                        list.addView(actionCard(
+                            lot.description?.takeIf { it.isNotBlank() } ?: "Лот #" + lot.id,
+                            lot.subcategory.fullname + " • " + lot.price + " ₽" + (lot.server?.let { " • " + it } ?: ""),
+                            "Открыть"
+                        ) { openWeb(lot.publicLink) })
+                    }
+                }
+                statusText.text = "Лоты загружены • всего: " + lots.size
+            } catch (error: Exception) {
+                if (list.isAttachedToWindow) {
+                    list.removeAllViews()
+                    list.addView(card("Не удалось загрузить лоты", error.message ?: "Проверь сессию FunPay."))
+                }
+            }
+        }
+    }
     private fun startBackgroundMonitor() {
         val intent = Intent(this, FunPayMonitorService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
