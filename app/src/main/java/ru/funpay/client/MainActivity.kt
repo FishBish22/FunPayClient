@@ -115,8 +115,8 @@ class MainActivity : Activity() {
         }
         header.addView(brand)
         header.addView(TextView(this).apply {
-            text = "Кабинет продавца"
-            textSize = 25f
+            text = "Твой кабинет"
+            textSize = 28f
             setTextColor(white)
             setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(7), 0, dp(3))
@@ -141,7 +141,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             background = rounded(panel, 18)
         }
-        listOf("Главная", "Диалоги", "Заказы", "Профиль").forEach { label ->
+        listOf("Диалоги", "Заказы", "Профиль").forEach { label ->
             val item = TextView(this).apply {
                 text = label
                 gravity = Gravity.CENTER
@@ -204,7 +204,7 @@ class MainActivity : Activity() {
 
         val scroll = ScrollView(this)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(card("Диалоги покупателей", "Список загружается напрямую из FunPay. Нажмите на покупателя, чтобы открыть переписку."))
+        column.addView(card("Сообщения", "Твои переписки с покупателями. Нажми на диалог, чтобы открыть чат."))
         column.addView(secondaryButton("Обновить список") { loadChatsFromApi() })
         chatListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(chatListContainer)
@@ -393,7 +393,7 @@ class MainActivity : Activity() {
 
         val scroll = ScrollView(this)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(card("Мои продажи", "Заказы загружаются напрямую из FunPay. Все действия с заказами остаются ручными."))
+        column.addView(card("Заказы", "Продажи и состояние сделок. Все действия выполняются вручную."))
         column.addView(secondaryButton("Обновить заказы") { loadOrdersFromApi() })
         ordersListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(ordersListContainer)
