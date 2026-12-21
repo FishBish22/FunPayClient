@@ -380,16 +380,17 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun readGoldenKey(): String? {
+    private fun readCookie(name: String): String? {
         val cookies = CookieManager.getInstance().getCookie(pageUrl).orEmpty()
-        val raw = cookies.split(";")
-            .firstOrNull { it.trim().startsWith("golden_key=") }
+        return cookies.split(";")
+            .firstOrNull { it.trim().startsWith("$name=") }
             ?.substringAfter("=", "")
             ?.trim()
             ?.takeIf { it.isNotBlank() }
-            ?: return null
-        return Uri.decode(raw).takeIf { it.isNotBlank() }
     }
+
+    private fun readGoldenKey(): String? =
+        readCookie("golden_key")?.let(Uri::decode)?.takeIf { it.isNotBlank() }
 
     private fun connectApi(key: String) {
         if (connectingKey == key) return
@@ -401,6 +402,10 @@ class MainActivity : Activity() {
         // WebView settings are Android UI APIs: read them on the main thread,
         // before switching to Dispatchers.IO for the network request.
         val userAgent = if (::webView.isInitialized) webView.settings.userAgentString else null
+        // FunPay's /runner/ endpoint requires the browser PHPSESSID as well as golden_key.
+        // The Kotlin library normally learns PHPSESSID from Set-Cookie during refresh(),
+        // but Android/OkHttp may not expose the redirect cookie. Seed it from WebView.
+        val browserPhpSession = readCookie("PHPSESSID")
 
         appScope.launch {
             var pendingClient: HttpClient? = null
@@ -414,8 +419,11 @@ class MainActivity : Activity() {
                         }
                     }
                     pendingClient = client
+                    val sessionAwareKey = browserPhpSession
+                        ?.let { "$key; PHPSESSID=$it" }
+                        ?: key
                     Account(
-                        goldenKey = key,
+                        goldenKey = sessionAwareKey,
                         userAgent = userAgent,
                         timeoutMillis = 30_000,
                         client = client
