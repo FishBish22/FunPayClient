@@ -41,6 +41,9 @@ class MainActivity : Activity() {
     private var connectingKey: String? = null
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var chatListContainer: LinearLayout? = null
+    private var chatMessagesContainer: LinearLayout? = null
+    private var activeChatId: Int? = null
+    private var activeChatName: String = "Покупатель"
 
     private val pageUrl = "https://funpay.com/"
     private val chatsUrl = "https://funpay.com/chat/"
@@ -225,7 +228,7 @@ class MainActivity : Activity() {
                                 chat.name ?: "Покупатель",
                                 chat.lastMessageText.ifBlank { "Нет текста последнего сообщения" },
                                 if (chat.unread) "Новое" else "Открыть"
-                            ) { openChat(chat.id) }
+                            ) { openChat(chat.id, chat.name ?: "Покупатель") }
                         )
                     }
                 }
@@ -237,11 +240,125 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openChat(chatId: Int) {
-        content.removeAllViews()
+    private fun openChat(chatId: Int, chatName: String) {
+        activeChatId = chatId
+        activeChatName = chatName
         chatListContainer = null
-        attachWebViewIfNeeded()
-        webView.loadUrl("${chatsUrl}?node=$chatId")
+        chatMessagesContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(secondaryButton("← Диалоги") { showTab("Диалоги") }, LinearLayout.LayoutParams(-2, -2))
+        header.addView(TextView(this).apply {
+            text = chatName
+            textSize = 17f
+            setTextColor(white)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(secondaryButton("↻") { loadChatHistory(chatId, chatName) })
+
+        val scroll = ScrollView(this)
+        scroll.addView(chatMessagesContainer)
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val messageInput = EditText(this).apply {
+            hint = "Сообщение покупателю…"
+            textSize = 14f
+            setTextColor(white)
+            setHintTextColor(muted)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(panel, 14)
+            minHeight = dp(48)
+        }
+        composer.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
+        composer.addView(primaryButton("Отправить") {
+            val text = messageInput.text.toString().trim()
+            if (text.isNotEmpty()) {
+                val account = apiAccount
+                if (account == null) {
+                    Toast.makeText(this, "Сначала подключите FunPay API", Toast.LENGTH_SHORT).show()
+                } else {
+                    messageInput.isEnabled = false
+                    appScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                account.sendMessage(chatId.toString(), text)
+                            }
+                            messageInput.setText("")
+                            loadChatHistory(chatId, chatName)
+                            Toast.makeText(this@MainActivity, "Сообщение отправлено", Toast.LENGTH_SHORT).show()
+                        } catch (error: Exception) {
+                            Toast.makeText(this@MainActivity, error.message ?: "Не удалось отправить сообщение", Toast.LENGTH_LONG).show()
+                        } finally {
+                            messageInput.isEnabled = true
+                        }
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+
+        content.removeAllViews()
+        content.addView(header)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        content.addView(composer)
+        loadChatHistory(chatId, chatName)
+    }
+
+    private fun loadChatHistory(chatId: Int, chatName: String) {
+        val account = apiAccount ?: return
+        val target = chatMessagesContainer ?: return
+        target.removeAllViews()
+        target.addView(card("Загрузка переписки…", "Получаем сообщения FunPay."))
+        appScope.launch {
+            try {
+                val messages = withContext(Dispatchers.IO) {
+                    account.getChatHistory(
+                        chatId = chatId.toString(),
+                        lastMessageId = Long.MAX_VALUE,
+                        interlocutorUsername = chatName,
+                        fromId = 0
+                    )
+                }
+                target.removeAllViews()
+                if (messages.isEmpty()) {
+                    target.addView(card("Пока нет сообщений", "В этой переписке пока нет сообщений."))
+                } else {
+                    messages.forEach { message ->
+                        val own = message.authorId == account.id
+                        val bubble = TextView(this@MainActivity).apply {
+                            text = "${message.authorName ?: if (own) "Вы" else chatName}\n${message.text.orEmpty()}"
+                            textSize = 14f
+                            setTextColor(white)
+                            setPadding(dp(13), dp(10), dp(13), dp(10))
+                            background = rounded(if (own) Color.rgb(35, 75, 135) else panel, 14)
+                        }
+                        val row = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = if (own) Gravity.END else Gravity.START
+                            setPadding(dp(2), dp(3), dp(2), dp(3))
+                            addView(bubble, LinearLayout.LayoutParams(-1, -2).apply {
+                                leftMargin = if (own) dp(42) else 0
+                                rightMargin = if (own) 0 else dp(42)
+                            })
+                        }
+                        target.addView(row)
+                    }
+                }
+                statusText.text = "Переписка: $chatName • сообщений: ${messages.size}"
+            } catch (error: Exception) {
+                target.removeAllViews()
+                target.addView(card("Не удалось загрузить переписку", error.message ?: "Проверьте соединение и сессию FunPay."))
+            }
+        }
     }
 
     private fun connectApi(key: String) {
