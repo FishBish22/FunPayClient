@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private var chatQuery = ""
     private var chatHistoryRequestId = 0
     private val avatarCache = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    private val avatarRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
     private var connectingKey: String? = null
     private var lastAttemptedKey: String? = null
     private var apiErrorText: String? = null
@@ -469,10 +470,15 @@ class MainActivity : Activity() {
 
     private fun loadChatAvatar(userId: Int, username: String, image: ImageView) {
         val account = apiAccount ?: return
+        if (avatarCache.containsKey(userId) || !avatarRequests.add(userId)) return
         appScope.launch {
             val photo = avatarCache[userId] ?: runCatching {
                 withContext(Dispatchers.IO) { account.getUser(userId).profilePhoto }
-            }.getOrNull()?.takeIf { it.isNotBlank() }?.also { avatarCache[userId] = it } ?: return@launch
+            }.getOrNull()?.takeIf { it.isNotBlank() }?.also { avatarCache[userId] = it }
+            if (photo.isNullOrBlank()) {
+                avatarRequests.remove(userId)
+                return@launch
+            }
             val bitmap = runCatching {
                 withContext(Dispatchers.IO) {
                     (URL(photo).openConnection() as java.net.HttpURLConnection).run {
@@ -484,6 +490,7 @@ class MainActivity : Activity() {
             }.getOrNull()
             if (bitmap != null && image.isAttachedToWindow && apiAccount === account) image.setImageBitmap(bitmap)
             else bitmap?.recycle()
+            avatarRequests.remove(userId)
         }
     }
 
@@ -1092,6 +1099,8 @@ class MainActivity : Activity() {
             .setPositiveButton("Очистить") { _, _ ->
                 CookieManager.getInstance().removeAllCookies {
                     CookieManager.getInstance().flush()
+                    stopService(Intent(this, FunPayMonitorService::class.java))
+                    getSharedPreferences("funpay_session", MODE_PRIVATE).edit().clear().apply()
                     apiAccount?.close()
                     apiAccount = null
                     cachedChats = null
