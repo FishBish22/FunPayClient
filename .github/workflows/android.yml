@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
@@ -16,72 +16,69 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-
-      - name: Grant execute permission to gradlew
-        run: chmod +x ./gradlew
-
-      - name: Build APK with Gradle wrapper
-        run: ./gradlew assembleRelease assembleDebug --stacktrace
-
-      - name: Upload release APK artifact
-        if: always()
+          java-version: "21"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+      - name: Unit tests
+        continue-on-error: true
+        run: gradle testDebugUnitTest
+      - name: Android lint
+        continue-on-error: true
+        run: gradle lintDebug
+      - name: Build debug APK
+        run: gradle assembleDebug
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: warn
-
-      - name: Upload debug APK artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug-apk
+          name: FunPayClient-debug
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: warn
-
-  publish-release:
-    needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download release APK artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: app-release-apk
-          path: artifacts/release
-
-      - name: Find release APK
-        id: find_apk
-        shell: bash
-        run: |
-          apk=$(find artifacts/release -name "*.apk" -type f | sort | tail -n 1)
-          echo "RELEASE_APK_PATH=$apk" >> $GITHUB_ENV
-          cp "$apk" app-release.apk
-          if [ ! -f app-release.apk ]; then
-            echo "No release APK found!"
-            exit 1
-          fi
-
+          if-no-files-found: error
+          retention-days: 30
       - name: Publish APK to Releases
-        id: create_release
+        if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          files: app-release.apk
-          body: "Auto-published release APK from branch main"
-          draft: true
+          tag_name: ci-v${{ github.run_number }}
+          name: FunPayClient APK (CI run #${{ github.run_number }})
+          body: Auto-built debug APK from main branch, workflow run #${{ github.run_number }}.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
+          make_latest: truename: Android CI
 
-      - name: Print download URL
-        run: |
-          url="${{ steps.create_release.outputs.upload_url }}"
-          if [ -n "$url" ]; then
-            echo "Artifact upload URL: $url"
-          fi
-          echo "Release created. Check repository Releases for the APK."
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Build APK with Gradle
+        run: ./gradlew assembleDebug
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FunPayClient-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
