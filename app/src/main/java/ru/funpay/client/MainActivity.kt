@@ -283,14 +283,14 @@ class MainActivity : Activity() {
         webView.loadUrl(url)
     }
 
-    private fun section(title: String) {
-        content.addView(TextView(this).apply {
+    private fun section(title: String): View {
+        return TextView(this).apply {
             text = title
             textSize = 16f
             setTextColor(white)
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(4), dp(18), dp(4), dp(10))
-        })
+        }
     }
 
     private fun card(title: String, description: String): View {
