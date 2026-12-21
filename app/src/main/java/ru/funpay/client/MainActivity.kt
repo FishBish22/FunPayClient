@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         column.addView(secondaryButton("Обновить страницу") { if (::webView.isInitialized) webView.reload() })
         content.addView(column)
         attachWebViewIfNeeded()
-        if (webView.url.isNullOrBlank() || webView.url == pageUrl) webView.loadUrl(chatsUrl)
+        if (webView.url != chatsUrl) webView.loadUrl(chatsUrl)
     }
 
     private fun showOrders() {
