@@ -470,7 +470,7 @@ class MainActivity : Activity() {
 
     private fun loadChatAvatar(userId: Int, username: String, image: ImageView) {
         val account = apiAccount ?: return
-        if (avatarCache.containsKey(userId) || !avatarRequests.add(userId)) return
+        if (!avatarRequests.add(userId)) return
         appScope.launch {
             val photo = avatarCache[userId] ?: runCatching {
                 withContext(Dispatchers.IO) { account.getUser(userId).profilePhoto }
