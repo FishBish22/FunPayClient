@@ -295,14 +295,21 @@ class MainActivity : Activity() {
                     isClickable = true
                     setOnClickListener { openChat(chat.id, chat.name ?: "Покупатель") }
                 }
-                item.addView(TextView(this).apply {
-                    text = chat.name.orEmpty().trim().take(1).uppercase().ifBlank { "?" }
-                    gravity = Gravity.CENTER
-                    textSize = 17f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.WHITE)
+                val chatAvatar = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
                     background = rounded(Color.rgb(38, 65, 105), 50)
-                }, LinearLayout.LayoutParams(dp(46), dp(46)))
+                    clipToOutline = true
+                    contentDescription = "Аватар: ${chat.name ?: "Покупатель"}"
+                    setImageDrawable(android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Color.rgb(38, 65, 105))
+                    })
+                }
+                item.addView(chatAvatar, LinearLayout.LayoutParams(dp(46), dp(46)))
+                val avatarUrl = Regex("""(?is)media-user-photo.*?<img[^>]+src=["']([^"']+)["']""")
+                    .find(chat.html)?.groupValues?.getOrNull(1)
+                    ?: Regex("""(?is)<img[^>]+src=["']([^"']+)["']""").find(chat.html)?.groupValues?.getOrNull(1)
+                if (!avatarUrl.isNullOrBlank()) chatAvatar.load(avatarUrl) { crossfade(true) }
                 val details = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(12), 0, dp(8), 0)
@@ -995,6 +1002,31 @@ class MainActivity : Activity() {
             profilePanel.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
             profilePanel.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
             content.addView(profilePanel)
+            val balanceCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(15), dp(13), dp(15), dp(13))
+                background = rounded(panel, 17)
+            }
+            balanceCard.addView(section("Баланс FunPay"))
+            val balanceText = TextView(this).apply {
+                text = "Загружаем баланс…"
+                textSize = 13f
+                setTextColor(white)
+            }
+            balanceCard.addView(balanceText)
+            balanceCard.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+            content.addView(balanceCard)
+            appScope.launch {
+                try {
+                    val balance = withContext(Dispatchers.IO) { account.getBalance() }
+                    if (apiAccount === account && currentTab == "Профиль" && balanceCard.parent === content) {
+                        balanceText.text = "Доступно: ${balance.availableRub} ₽  •  Всего: ${balance.totalRub} ₽\n" +
+                            "USD: ${balance.availableUsd} / ${balance.totalUsd}  •  EUR: ${balance.availableEur} / ${balance.totalEur}"
+                    }
+                } catch (error: Exception) {
+                    if (balanceCard.parent === content) balanceText.text = "Баланс временно недоступен: ${error.message ?: "ошибка API"}"
+                }
+            }
             val id = account.id
             if (id != null) {
                 appScope.launch {
