@@ -423,7 +423,13 @@ class MainActivity : Activity() {
         // require cookies in addition to golden_key/PHPSESSID (for example device/session cookies).
         val browserCookies = CookieManager.getInstance().getCookie(pageUrl)
             ?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("FunPay cookies не найдены. Войдите на сайте заново.")
+        if (browserCookies.isNullOrBlank() || !browserCookies.split(";").any { it.trim().startsWith("golden_key=") }) {
+            connectingKey = null
+            apiErrorText = "WebView не сохранил golden_key. Выйдите из FunPay в приложении и войдите заново."
+            statusText.text = "Нужно повторно войти в FunPay"
+            if (currentTab == "Чаты") showTab("Чаты")
+            return
+        }
 
         appScope.launch {
             var pendingClient: HttpClient? = null
