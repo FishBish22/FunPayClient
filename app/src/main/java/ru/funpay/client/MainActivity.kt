@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     private var currentTab = "Чаты"
     private val navViews = mutableMapOf<String, TextView>()
     private var apiAccount: Account? = null
+    private var apiService: FunPayApiService? = null
     private var cachedChats: List<ChatShortcut>? = null
     private var chatsLoading = false
     private var ordersLoading = false
@@ -364,20 +365,9 @@ class MainActivity : Activity() {
         chatListContainer?.addView(card("Загрузка диалогов…", "Запрашиваем список переписок FunPay."))
         appScope.launch {
             try {
-                val chats = withContext(Dispatchers.IO) {
-                    try {
-                        account.requestChats()
-                    } catch (first: Exception) {
-                        val message = first.message.orEmpty().lowercase()
-                        val staleRunnerSession = "cookie" in message ||
-                            ("http 400" in message && "/runner/" in message)
-                        if (!staleRunnerSession) throw first
-
-                        // Refresh PHPSESSID once, then retry only the chat endpoint.
-                        account.get(updatePhpSession = true)
-                        account.requestChats()
-                    }
-                }
+                val service = apiService ?: throw IllegalStateException("API-сервис не подключён")
+                if (service !== apiService || account !== apiAccount) return@launch
+                val chats = service.requestChats(forceRefresh = true)
                 cachedChats = chats
                 renderChats(chats)
             } catch (error: Exception) {
@@ -445,9 +435,8 @@ class MainActivity : Activity() {
                     messageInput.isEnabled = false
                     appScope.launch {
                         try {
-                            withContext(Dispatchers.IO) {
-                                account.sendMessage(chatId.toString(), text)
-                            }
+                            val service = apiService ?: throw IllegalStateException("API-сервис не подключён")
+                            service.execute { it.sendMessage(chatId.toString(), text) }
                             messageInput.setText("")
                             loadChatHistory(chatId, chatName)
                             Toast.makeText(this@MainActivity, "Сообщение отправлено", Toast.LENGTH_SHORT).show()
@@ -494,8 +483,9 @@ class MainActivity : Activity() {
         target.addView(card("Загрузка переписки…", "Получаем сообщения FunPay."))
         appScope.launch {
             try {
-                val messages = withContext(Dispatchers.IO) {
-                    account.getChatHistory(
+                val service = apiService ?: throw IllegalStateException("API-сервис не подключён")
+                val messages = service.execute { api ->
+                    api.getChatHistory(
                         chatId = chatId.toString(),
                         lastMessageId = Long.MAX_VALUE,
                         interlocutorUsername = chatName,
@@ -709,8 +699,9 @@ class MainActivity : Activity() {
                 }
 
                 pendingClient = null
-                apiAccount?.close()
+                apiService?.close()
                 apiAccount = result
+                apiService = FunPayApiService(result)
                 cachedChats = null
                 connectingKey = null
                 apiErrorText = null
@@ -720,7 +711,8 @@ class MainActivity : Activity() {
                 showTab("Чаты")
             } catch (error: Exception) {
                 pendingClient?.close()
-                apiAccount?.close()
+                apiService?.close()
+                apiService = null
                 apiAccount = null
                 cachedChats = null
                 connectingKey = null
@@ -1385,7 +1377,8 @@ class MainActivity : Activity() {
                     stopService(Intent(this, FunPayMonitorService::class.java))
                     WorkManager.getInstance(applicationContext).cancelUniqueWork("funpay_background_sync")
                     getSharedPreferences("funpay_session", MODE_PRIVATE).edit().clear().apply()
-                    apiAccount?.close()
+                    apiService?.close()
+                    apiService = null
                     apiAccount = null
                     cachedChats = null
                     connectingKey = null
@@ -1424,7 +1417,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        apiAccount?.close()
+        apiService?.close()
+        apiService = null
         apiAccount = null
         if (::webView.isInitialized) {
             (webView.parent as? ViewGroup)?.removeView(webView)
