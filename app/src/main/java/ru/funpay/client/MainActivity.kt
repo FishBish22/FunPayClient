@@ -1350,6 +1350,7 @@ class MainActivity : Activity() {
                 CookieManager.getInstance().removeAllCookies {
                     CookieManager.getInstance().flush()
                     stopService(Intent(this, FunPayMonitorService::class.java))
+                    WorkManager.getInstance(applicationContext).cancelUniqueWork("funpay_background_sync")
                     getSharedPreferences("funpay_session", MODE_PRIVATE).edit().clear().apply()
                     apiAccount?.close()
                     apiAccount = null
