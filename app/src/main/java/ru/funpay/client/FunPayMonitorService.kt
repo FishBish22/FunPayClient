@@ -77,7 +77,7 @@ class FunPayMonitorService : Service() {
                 val monitor = Runner(acc, loadMessages = true, loadOrders = true)
                 runner = monitor
                 updateNotification("Мониторинг сообщений и заказов активен")
-                for (event in monitor.listen(requestsDelay = 15, ignoreExceptions = false)) {
+                for (event in monitor.listen(requestsDelay = 20, ignoreExceptions = true)) {
                     when (event) {
                         is NewMessageEvent -> {
                             val msg = event.message
