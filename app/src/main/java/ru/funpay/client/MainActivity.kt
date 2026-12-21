@@ -575,6 +575,31 @@ class MainActivity : Activity() {
                             setTextIsSelectable(true)
                         }
                         bubble.addView(bodyView)
+                        message.imageLink?.takeIf { it.startsWith("https://", ignoreCase = true) }?.let { imageUrl ->
+                            val messageImage = ImageView(this@MainActivity).apply {
+                                scaleType = ImageView.ScaleType.CENTER_CROP
+                                adjustViewBounds = true
+                                maxHeight = dp(240)
+                                contentDescription = "Изображение из сообщения"
+                                background = rounded(Color.rgb(38, 42, 52), 12)
+                                clipToOutline = true
+                                setOnClickListener {
+                                    runCatching {
+                                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(imageUrl)))
+                                    }.onFailure {
+                                        Toast.makeText(this@MainActivity, "Не удалось открыть изображение", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                            bubble.addView(messageImage, LinearLayout.LayoutParams(-1, dp(170)).apply {
+                                topMargin = dp(8)
+                            })
+                            messageImage.load(imageUrl) {
+                                crossfade(true)
+                                placeholder(rounded(Color.rgb(38, 42, 52), 12))
+                                error(rounded(Color.rgb(38, 42, 52), 12))
+                            }
+                        }
                         bubble.setOnLongClickListener {
                             MaterialAlertDialogBuilder(this@MainActivity)
                                 .setTitle("Сообщение")
