@@ -1,34 +1,33 @@
 # FunPay Client
 
-Unofficial Android companion for a FunPay seller.
+Неофициальный Android-клиент для продавца FunPay.
 
-## Current MVP
-- Native dark dashboard with Home, Chats, Orders and Profile sections.
-- Official FunPay website login inside Android WebView.
-- Manual `golden_key` cookie entry.
-- Local cookie/session clearing.
-- Buyer conversations are currently displayed by the official FunPay chat page inside the app.
-- No automatic replies, automatic order actions, or background account operations.
+## Возможности версии 0.4.0
 
-## Build and verification
-GitHub Actions runs unit tests, Android lint and a debug APK build on pushes and pull requests to `main`. Download the APK from the successful workflow run's Artifacts section.
+- Тёмная панель с разделами «Главная», «Диалоги», «Заказы» и «Профиль».
+- Вход в FunPay через официальный сайт внутри приложения (WebView).
+- Автоматическое подключение Kotlin API после обнаружения cookie `golden_key`.
+- Ручное добавление `golden_key`, если автоматическое подключение не сработало.
+- Список чатов покупателей с последним сообщением и индикатором непрочитанного.
+- Нативный экран переписки: загрузка истории, раздельное отображение своих и входящих сообщений.
+- Ручная отправка текстовых сообщений по нажатию кнопки «Отправить».
+- Открытие раздела заказов на официальном сайте FunPay.
+- Очистка локальной WebView-сессии.
 
-## Security
-Credentials and cookies are kept in the app's local WebView cookie store. They are not sent to a third-party backend. Never share your `golden_key` or session cookies.
+## Принцип работы
 
-## Known limitations
-The current version is a first functional UI foundation. Orders and a fully native parsed chat list are not implemented yet. A debug APK is not a Play Store release build.
+Приложение использует библиотеку FunPayAPI для запросов к неофициальному API FunPay. Сетевые операции выполняются в корутинах на IO-диспетчере. Автоматических ответов, фоновой отправки сообщений и автоматических действий с заказами нет.
 
+## Сборка и проверки
 
-## Current implementation (0.3.0)
+GitHub Actions запускает unit-тесты, Android Lint и сборку debug APK при каждом push и pull request в ветку `main`. APK доступен в разделе Artifacts успешного запуска workflow.
 
-- Native dark dashboard with Home, Chats, Orders, and Profile sections.
-- Login inside the official FunPay website using WebView; after the `golden_key` cookie appears, the app automatically attempts API connection.
-- Optional manual `golden_key` connection through the Kotlin FunPayAPI client.
-- Native buyer chat list with last-message preview and unread marker.
-- Selecting a buyer opens the corresponding FunPay chat page for manual replies.
-- Orders section opens the official FunPay orders page.
-- Session key is held in memory by the API client; it is not written to the repository or app preferences.
-- No auto-replies, background message sending, or automatic order actions.
+## Безопасность
 
-The current app version is 0.4.0. Website login now automatically attempts to connect the native chat API when a valid session cookie is detected. The FunPay API is unofficial and may change. The app must be tested with a real account/device; a successful CI build does not prove that FunPay will accept every session key or that every chat URL remains unchanged.
+Cookie и ключ сессии хранятся в локальном хранилище cookies WebView и экземпляре API-клиента. Ключ не отправляется на сторонний backend и не должен попадать в логи или передаваться другим людям.
+
+## Ограничения
+
+FunPay не предоставляет стабильный официальный публичный API. Внутренние эндпоинты и HTML-разметка могут меняться. Успешная CI-сборка подтверждает компиляцию и прохождение автоматических проверок, но не заменяет тестирование входа и переписки на реальном аккаунте. Раздел заказов пока открывает официальный сайт, а не нативный список заказов.
+
+Debug APK предназначен для тестирования и не является релизом Google Play.
