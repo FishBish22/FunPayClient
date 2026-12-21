@@ -583,7 +583,7 @@ class MainActivity : Activity() {
         }
         content.addView(actionCard("Настройки", "Параметры приложения и аккаунта", "⚙") { showSettings() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  0.9.0"
+            text = "FUNPAY CLIENT  •  1.0.0"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -619,7 +619,7 @@ class MainActivity : Activity() {
             readGoldenKey()?.let { connectApi(it) } ?: Toast.makeText(this, "Сначала войдите через FunPay", Toast.LENGTH_SHORT).show()
         })
         content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
-        content.addView(card("О приложении", "FunPay Client 0.9.0 • Тёмная тема • Ручная отправка сообщений. Автоответов нет."))
+        content.addView(card("О приложении", "FunPay Client 1.0.0 • Тёмная тема • Ручная отправка сообщений. Автоответов нет."))
     }
 
     private fun openWeb(url: String) {
