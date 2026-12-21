@@ -520,7 +520,7 @@ class MainActivity : Activity() {
         }
         content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  0.7.0"
+            text = "FUNPAY CLIENT  •  0.8.0"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
