@@ -747,43 +747,64 @@ class MainActivity : Activity() {
         target.addView(card("Загружаем заказы…", "Получаем актуальный список продаж."))
         appScope.launch {
             try {
-                val orders = withContext(Dispatchers.IO) {
-                    account.getSells(
-                        includePaid = true,
-                        includeClosed = true,
-                        includeRefunded = true
-                    ).second
-                }
+                val orders = withContext(Dispatchers.IO) { account.getSells(includePaid = true, includeClosed = true, includeRefunded = true).second }
                 if (ordersListContainer !== target || apiAccount !== account) return@launch
                 target.removeAllViews()
                 if (orders.isEmpty()) {
                     target.addView(card("Продаж пока нет", "FunPay не вернул заказы для этого аккаунта."))
                 } else {
-                    orders.forEach { order ->
-                        target.addView(
-                            orderCard(
-                                "Заказ #${order.id}",
-                                order.description,
-                                order.buyerUsername,
-                                "${order.price} ${order.currency}",
-                                order.status.toString()
-                            )
-                        )
+                    val search = EditText(this@MainActivity).apply {
+                        hint = "Поиск по номеру, товару или покупателю"
+                        textSize = 13f
+                        setTextColor(white)
+                        setHintTextColor(muted)
+                        setSingleLine(true)
+                        background = rounded(panel, 13)
+                        setPadding(dp(13), dp(10), dp(13), dp(10))
                     }
+                    target.addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                    val filters = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    target.addView(filters)
+                    val results = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                    target.addView(results)
+                    var selected = "Все"
+                    fun render() {
+                        results.removeAllViews()
+                        val query = search.text.toString().trim()
+                        val filtered = orders.filter { order ->
+                            val statusOk = when (selected) {
+                                "Оплачены" -> order.status == ru.pomidorka.funpay.OrderStatus.PAID
+                                "Закрыты" -> order.status == ru.pomidorka.funpay.OrderStatus.CLOSED
+                                "Возвраты" -> order.status == ru.pomidorka.funpay.OrderStatus.REFUNDED
+                                else -> true
+                            }
+                            statusOk && (query.isBlank() || order.id.contains(query, true) || order.description.contains(query, true) || order.buyerUsername.contains(query, true))
+                        }
+                        if (filtered.isEmpty()) results.addView(card("Ничего не найдено", "Измени поиск или фильтр."))
+                        else filtered.forEach { order ->
+                            results.addView(orderCard("Заказ #" + order.id, order.description, order.buyerUsername, order.price.toString() + " " + order.currency, order.status.toString()))
+                        }
+                        statusText.text = "Заказы • найдено: " + filtered.size + " из " + orders.size
+                    }
+                    listOf("Все", "Оплачены", "Закрыты", "Возвраты").forEach { label ->
+                        filters.addView(secondaryButton(label) { selected = label; render() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(3) })
+                    }
+                    search.addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render() }
+                        override fun afterTextChanged(s: android.text.Editable?) = Unit
+                    })
+                    render()
                 }
-                statusText.text = "Заказы загружены • всего: ${orders.size}"
             } catch (error: Exception) {
                 if (ordersListContainer === target) {
                     statusText.text = "Не удалось обновить заказы"
                     target.removeAllViews()
                     target.addView(card("Ошибка загрузки заказов", error.message ?: "Проверьте соединение и сессию FunPay."))
                 }
-            } finally {
-                ordersLoading = false
-            }
+            } finally { ordersLoading = false }
         }
     }
-
     private fun showLots() {
         if (apiAccount == null) {
             content.addView(card("Нет подключения", "Войди в FunPay, чтобы управлять своими лотами."))
