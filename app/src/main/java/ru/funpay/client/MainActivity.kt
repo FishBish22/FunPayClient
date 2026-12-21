@@ -416,9 +416,12 @@ class MainActivity : Activity() {
                 } else {
                     orders.forEach { order ->
                         ordersListContainer?.addView(
-                            card(
+                            orderCard(
                                 "Заказ #${order.id}",
-                                "${order.description}\nПокупатель: ${order.buyerUsername}\nСумма: ${order.price} ${order.currency}\nСтатус: ${order.status}"
+                                order.description,
+                                order.buyerUsername,
+                                "${order.price} ${order.currency}",
+                                order.status
                             )
                         )
                     }
@@ -469,6 +472,25 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun orderCard(number: String, description: String, buyer: String, amount: String, state: String): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(15), dp(15), dp(15))
+            background = rounded(Color.rgb(20, 22, 27), 17)
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(TextView(this).apply { text = number; textSize = 15f; setTextColor(white); setTypeface(null, Typeface.BOLD) }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(TextView(this).apply {
+            text = state; textSize = 10f; setTextColor(accent)
+            setPadding(dp(8), dp(5), dp(8), dp(5)); background = rounded(Color.rgb(29, 32, 39), 8)
+        })
+        box.addView(top)
+        box.addView(TextView(this).apply { text = description; textSize = 13f; setTextColor(white); setPadding(0, dp(10), 0, dp(9)) })
+        box.addView(TextView(this).apply { text = "ПОКУПАТЕЛЬ  $buyer"; textSize = 11f; setTextColor(muted) })
+        box.addView(TextView(this).apply { text = amount; textSize = 17f; setTextColor(white); setTypeface(null, Typeface.BOLD); setPadding(0, dp(10), 0, 0) })
+        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        return box
+    }
     private fun card(title: String, description: String): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
