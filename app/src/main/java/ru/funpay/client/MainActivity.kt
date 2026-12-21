@@ -49,10 +49,10 @@ class MainActivity : Activity() {
     private val pageUrl = "https://funpay.com/"
     private val chatsUrl = "https://funpay.com/chat/"
 
-    private val bg = Color.rgb(13, 17, 25)
-    private val panel = Color.rgb(24, 31, 43)
-    private val muted = Color.rgb(151, 164, 184)
-    private val accent = Color.rgb(67, 133, 255)
+    private val bg = Color.rgb(7, 8, 11)
+    private val panel = Color.rgb(20, 22, 27)
+    private val muted = Color.rgb(143, 149, 161)
+    private val accent = Color.rgb(48, 119, 255)
     private val white = Color.rgb(244, 247, 252)
 
     @SuppressLint("SetJavaScriptEnabled")
