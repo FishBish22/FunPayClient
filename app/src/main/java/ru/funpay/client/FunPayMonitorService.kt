@@ -77,7 +77,7 @@ class FunPayMonitorService : Service() {
                 val monitor = Runner(acc, loadMessages = true, loadOrders = true)
                 runner = monitor
                 updateNotification("Мониторинг сообщений и заказов активен")
-                for (event in monitor.listen(requestsDelay = 20, ignoreExceptions = true)) {
+                for (event in monitor.listen(requestsDelay = 20, ignoreExceptions = false)) {
                     when (event) {
                         is NewMessageEvent -> {
                             val msg = event.message
@@ -109,7 +109,8 @@ class FunPayMonitorService : Service() {
                 account = null
                 client?.close()
                 client = null
-                updateNotification("Связь потеряна. Повторное подключение через 30 секунд.")
+                val reason = error.message?.take(100)?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                updateNotification("Ошибка FunPay: $reason. Переподключение через 30 секунд.")
                 delay(30_000)
                 if (scope.isActive) {
                     val restart = Intent(this@FunPayMonitorService, FunPayMonitorService::class.java)
