@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
+import android.text.Html
 import android.graphics.Typeface
 import android.graphics.BitmapFactory
 import android.widget.ImageView
@@ -27,6 +28,8 @@ import android.widget.TextView
 import android.widget.Toast
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,6 +58,7 @@ class MainActivity : Activity() {
     private var ordersLoading = false
     private var chatQuery = ""
     private var chatHistoryRequestId = 0
+    private val avatarCache = java.util.concurrent.ConcurrentHashMap<Int, String>()
     private var connectingKey: String? = null
     private var lastAttemptedKey: String? = null
     private var apiErrorText: String? = null
@@ -412,21 +416,30 @@ class MainActivity : Activity() {
                             setTextColor(if (own) Color.rgb(196, 218, 255) else Color.rgb(112, 166, 255))
                             setTypeface(null, Typeface.BOLD)
                         })
-                        bubble.addView(TextView(this@MainActivity).apply {
-                            text = message.text
-                            textSize = 14f
-                            setTextColor(white)
-                            setPadding(0, dp(4), 0, 0)
-                            setLineSpacing(dp(2).toFloat(), 1f)
-                        })
-                        val avatar = TextView(this@MainActivity).apply {
-                            text = sender.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-                            textSize = 13f
-                            gravity = Gravity.CENTER
-                            setTextColor(Color.WHITE)
-                            setTypeface(null, Typeface.BOLD)
-                            background = rounded(if (own) Color.rgb(48, 119, 255) else Color.rgb(54, 65, 87), 50)
+                        val visibleText = message.text.ifBlank {
+                            Html.fromHtml(message.html, Html.FROM_HTML_MODE_COMPACT).toString()
+                                .replace(Regex("\\s+"), " ").trim()
                         }
+                        bubble.addView(TextView(this@MainActivity).apply {
+                            text = visibleText.ifBlank { if (message.imageLink != null) "📷 Изображение" else "Сообщение без текста" }
+                            textSize = 15f
+                            setTextColor(Color.WHITE)
+                            setPadding(0, dp(5), 0, 0)
+                            setLineSpacing(dp(3).toFloat(), 1.05f)
+                            setTextIsSelectable(true)
+                        })
+                        val avatar = ImageView(this@MainActivity).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            background = rounded(if (own) Color.rgb(48, 119, 255) else Color.rgb(54, 65, 87), 50)
+                            clipToOutline = true
+                            contentDescription = "Аватар: $sender"
+                            setImageDrawable(android.graphics.drawable.GradientDrawable().apply {
+                                shape = android.graphics.drawable.GradientDrawable.OVAL
+                                setColor(if (own) Color.rgb(48, 119, 255) else Color.rgb(54, 65, 87))
+                            })
+                        }
+                        if (!own && message.authorId > 0) loadChatAvatar(message.authorId, sender, avatar)
+
                         val row = LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = if (own) Gravity.END else Gravity.START
@@ -448,6 +461,26 @@ class MainActivity : Activity() {
                 target.removeAllViews()
                 target.addView(card("Не удалось загрузить переписку", error.message ?: "Проверьте соединение и сессию FunPay."))
             }
+        }
+    }
+
+    private fun loadChatAvatar(userId: Int, username: String, image: ImageView) {
+        val account = apiAccount ?: return
+        appScope.launch {
+            val photo = avatarCache[userId] ?: runCatching {
+                withContext(Dispatchers.IO) { account.getUser(userId).profilePhoto }
+            }.getOrNull()?.takeIf { it.isNotBlank() }?.also { avatarCache[userId] = it } ?: return@launch
+            val bitmap = runCatching {
+                withContext(Dispatchers.IO) {
+                    (URL(photo).openConnection() as java.net.HttpURLConnection).run {
+                        connectTimeout = 7000
+                        readTimeout = 7000
+                        inputStream.use { BitmapFactory.decodeStream(it) }
+                    }
+                }
+            }.getOrNull()
+            if (bitmap != null && image.isAttachedToWindow && apiAccount === account) image.setImageBitmap(bitmap)
+            else bitmap?.recycle()
         }
     }
 
@@ -494,6 +527,12 @@ class MainActivity : Activity() {
             if (currentTab == "Чаты") showTab("Чаты")
             return
         }
+
+        getSharedPreferences("funpay_session", MODE_PRIVATE).edit()
+            .putString("golden_key", key)
+            .putString("cookie_header", browserCookies)
+            .putString("user_agent", userAgent)
+            .apply()
 
         appScope.launch {
             var pendingClient: HttpClient? = null
@@ -557,7 +596,8 @@ class MainActivity : Activity() {
                 connectingKey = null
                 apiErrorText = null
                 statusText.text = "Подключено • ${result.first.username ?: "FunPay"}"
-                Toast.makeText(this@MainActivity, "FunPay подключён • диалогов: ${result.second.size}", Toast.LENGTH_SHORT).show()
+                startBackgroundMonitor()
+                Toast.makeText(this@MainActivity, "FunPay подключён • фоновый мониторинг включён", Toast.LENGTH_SHORT).show()
                 showTab("Чаты")
             } catch (error: Exception) {
                 pendingClient?.close()
@@ -637,6 +677,11 @@ class MainActivity : Activity() {
                 ordersLoading = false
             }
         }
+    }
+
+    private fun startBackgroundMonitor() {
+        val intent = Intent(this, FunPayMonitorService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
     }
 
     private fun showProfile() {
@@ -748,7 +793,7 @@ class MainActivity : Activity() {
         }
         content.addView(actionCard("Настройки", "Параметры приложения и аккаунта", "⚙") { showSettings() })
         content.addView(TextView(this).apply {
-            text = "FUNPAY CLIENT  •  1.1.0"
+            text = "FUNPAY CLIENT  •  1.3.0"
             setTextColor(muted)
             textSize = 12f
             setPadding(dp(4), dp(18), dp(4), 0)
@@ -784,7 +829,8 @@ class MainActivity : Activity() {
             readGoldenKey()?.let { connectApi(it) } ?: Toast.makeText(this, "Сначала войдите через FunPay", Toast.LENGTH_SHORT).show()
         })
         content.addView(actionCard("Выйти из аккаунта", "Удалить cookies FunPay с этого устройства", "Выйти") { confirmClearSession() })
-        content.addView(card("О приложении", "FunPay Client 1.1.0 • Тёмная тема • Ручная отправка сообщений. Автоответов нет."))
+        content.addView(card("Фоновый режим", "Мониторинг новых сообщений и заказов работает через системное уведомление, пока Android разрешает фоновую службу."))
+        content.addView(card("О приложении", "FunPay Client 1.3.0 • Нативный профиль и отзывы • Ручная отправка сообщений. Автоответов нет."))
     }
 
     private fun openWeb(url: String) {
