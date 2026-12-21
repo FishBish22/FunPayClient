@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
 import android.text.Html
 import android.graphics.Typeface
 import android.widget.ImageView
@@ -79,6 +82,7 @@ class MainActivity : Activity() {
     private var chatMessagesContainer: LinearLayout? = null
     private var activeChatId: Int? = null
     private var activeChatName: String = "Покупатель"
+    private val pickImageRequestCode = 7104
 
     private val pageUrl = "https://funpay.com/"
     private val chatsUrl = "https://funpay.com/chat/"
@@ -423,7 +427,12 @@ class MainActivity : Activity() {
         }
         composer.addView(secondaryButton("＋") {
             showMessageTemplates(messageInput)
-        }, LinearLayout.LayoutParams(dp(44), dp(48)).apply { rightMargin = dp(6) })
+        }, LinearLayout.LayoutParams(dp(44), dp(48)).apply { rightMargin = dp(5) })
+        composer.addView(secondaryButton("📎") {
+            val picker = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*"; addCategory(Intent.CATEGORY_OPENABLE) }
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent.createChooser(picker, "Выбрать изображение"), pickImageRequestCode)
+        }, LinearLayout.LayoutParams(dp(44), dp(48)).apply { rightMargin = dp(5) })
         composer.addView(messageInput, LinearLayout.LayoutParams(0, -2, 1f))
         composer.addView(primaryButton("➤") {
             val text = messageInput.text.toString().trim()
@@ -455,6 +464,48 @@ class MainActivity : Activity() {
         content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         content.addView(composer)
         loadChatHistory(chatId, chatName)
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pickImageRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val chatId = activeChatId ?: return
+        val chatName = activeChatName
+        val service = apiService ?: run {
+            Toast.makeText(this, "Сначала подключите FunPay API", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, "Подготавливаем изображение…", Toast.LENGTH_SHORT).show()
+        appScope.launch {
+            try {
+                val pngBytes = withContext(Dispatchers.IO) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("Не удалось прочитать изображение")
+                    var sample = 1
+                    while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                        ?: throw IllegalArgumentException("Не удалось открыть файл")
+                    try {
+                        ByteArrayOutputStream().use { output ->
+                            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) throw IllegalStateException("Не удалось подготовить PNG")
+                            output.toByteArray()
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+                if (pngBytes.size > 10 * 1024 * 1024) throw IllegalArgumentException("Изображение после обработки больше 10 МБ")
+                service.execute { it.sendImage(chatId.toString(), pngBytes, "funpay_image.png", chatName) }
+                if (activeChatId == chatId) loadChatHistory(chatId, chatName)
+                Toast.makeText(this@MainActivity, "Изображение отправлено", Toast.LENGTH_SHORT).show()
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, "Не удалось отправить изображение: ${error.message ?: "ошибка API"}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun showMessageTemplates(target: EditText) {
