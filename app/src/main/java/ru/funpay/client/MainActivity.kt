@@ -394,6 +394,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, 0)
         }
         val messageInput = EditText(this).apply {
+            tag = "active_chat_composer"
             hint = "Сообщение покупателю…"
             textSize = 14f
             setTextColor(white)
@@ -496,14 +497,35 @@ class MainActivity : Activity() {
                             Html.fromHtml(message.html, Html.FROM_HTML_MODE_COMPACT).toString()
                                 .replace(Regex("\\s+"), " ").trim()
                         }
-                        bubble.addView(TextView(this@MainActivity).apply {
+                        val bodyView = TextView(this@MainActivity).apply {
                             text = visibleText.ifBlank { if (message.imageLink != null) "📷 Изображение" else "Сообщение без текста" }
                             textSize = 15f
                             setTextColor(Color.WHITE)
                             setPadding(0, dp(5), 0, 0)
                             setLineSpacing(dp(3).toFloat(), 1.05f)
                             setTextIsSelectable(true)
-                        })
+                        }
+                        bubble.addView(bodyView)
+                        bubble.setOnLongClickListener {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Сообщение")
+                                .setItems(arrayOf("Копировать", "Ответить цитатой")) { _, choice ->
+                                    if (choice == 0) {
+                                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Сообщение FunPay", visibleText))
+                                        Toast.makeText(this@MainActivity, "Текст скопирован", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        val input = content.findViewWithTag<EditText>("active_chat_composer")
+                                        if (input != null) {
+                                            val quote = visibleText.lines().joinToString("\\n") { "> $it" }
+                                            input.setText("$quote\\n")
+                                            input.setSelection(input.text.length)
+                                            input.requestFocus()
+                                        }
+                                    }
+                                }.show()
+                            true
+                        }
                         val avatar = ImageView(this@MainActivity).apply {
                             scaleType = ImageView.ScaleType.CENTER_CROP
                             background = rounded(if (own) Color.rgb(48, 119, 255) else Color.rgb(54, 65, 87), 50)
