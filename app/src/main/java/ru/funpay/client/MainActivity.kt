@@ -274,7 +274,7 @@ class MainActivity : Activity() {
     private fun showKeyDialog() {
         val input = EditText(this).apply {
             hint = "Значение golden_key"
-            singleLine = true
+            setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         AlertDialog.Builder(this)
