@@ -528,7 +528,7 @@ class MainActivity : Activity() {
                         }
                         bubble.addView(bodyView)
                         bubble.setOnLongClickListener {
-                            AlertDialog.Builder(this@MainActivity)
+                            MaterialAlertDialogBuilder(this@MainActivity)
                                 .setTitle("Сообщение")
                                 .setItems(arrayOf("Копировать", "Ответить цитатой")) { _, choice ->
                                     if (choice == 0) {
@@ -828,7 +828,7 @@ class MainActivity : Activity() {
     }
     private fun showOrderDetails(orderId: String) {
         val account = apiAccount ?: return
-        val dialog = AlertDialog.Builder(this).setTitle("Заказ #" + orderId).setMessage("Загружаем подробности…").setPositiveButton("Закрыть", null).create()
+        val dialog = MaterialAlertDialogBuilder(this).setTitle("Заказ #" + orderId).setMessage("Загружаем подробности…").setPositiveButton("Закрыть", null).create()
         dialog.show()
         appScope.launch {
             try {
@@ -921,7 +921,7 @@ class MainActivity : Activity() {
                 val amount = input("Количество", fields.amount?.toString().orEmpty(), android.text.InputType.TYPE_CLASS_NUMBER)
                 val active = android.widget.CheckBox(this@MainActivity).apply { text = "Лот активен"; setTextColor(white); isChecked = fields.active }
                 form.addView(active)
-                AlertDialog.Builder(this@MainActivity).setTitle("Редактор лота #" + lotId).setView(ScrollView(this@MainActivity).apply { addView(form) })
+                MaterialAlertDialogBuilder(this@MainActivity).setTitle("Редактор лота #" + lotId).setView(ScrollView(this@MainActivity).apply { addView(form) })
                     .setNegativeButton("Отмена", null)
                     .setPositiveButton("Сохранить") { _, _ ->
                         val newPrice = price.text.toString().replace(",", ".").toDoubleOrNull()
@@ -1322,7 +1322,7 @@ class MainActivity : Activity() {
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Добавить golden_key")
             .setMessage("Ключ будет сохранён как cookie funpay.com на этом устройстве.")
             .setView(input)
@@ -1343,7 +1343,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmClearSession() {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Очистить сессию?")
             .setMessage("Придётся войти в FunPay заново.")
             .setNegativeButton("Отмена", null)
