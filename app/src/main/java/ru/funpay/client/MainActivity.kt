@@ -412,7 +412,7 @@ class MainActivity : Activity() {
                                 addView(bubble, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(48) })
                             }
                         }
-                        target.addView(row)
+                        target.addView(row, LinearLayout.LayoutParams(-1, -2))
                     }
                 }
                 statusText.text = "Переписка: $chatName • сообщений: ${messages.size}"
