@@ -421,7 +421,7 @@ class MainActivity : Activity() {
                                 order.description,
                                 order.buyerUsername,
                                 "${order.price} ${order.currency}",
-                                order.status
+                                order.status.toString()
                             )
                         )
                     }
