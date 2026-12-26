@@ -1,0 +1,43 @@
+name: Build fpseller-stage2 APK
+
+on:
+  push:
+    paths:
+      - "fpseller-stage2.zip"
+      - ".github/workflows/stage2.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+      - name: Unpack fpseller-stage2
+        run: |
+          mkdir stage2
+          unzip fpseller-stage2.zip -d stage2
+          test -f stage2/settings.gradle.kts
+          test -f stage2/app/build.gradle.kts
+      - name: Build APK
+        working-directory: stage2
+        run: gradle assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpseller-stage2-debug
+          path: stage2/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
